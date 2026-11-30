@@ -1,6 +1,11 @@
 import type { Level } from "../core";
 import { norm, slug } from "../core";
-import { DECK_SRC } from "./words-src";
+import { DECK_SRC, type DeckSrc } from "./words-src";
+import { FORMAL_SRC_1 } from "./words-formal-1";
+import { FORMAL_SRC_2 } from "./words-formal-2";
+import { FORMAL_SRC_3 } from "./words-formal-3";
+import { FORMAL_SRC_4 } from "./words-formal-4";
+import { FORMAL_SRC_5 } from "./words-formal-5";
 
 export type Word = {
   id: string;
@@ -17,10 +22,17 @@ export type Deck = {
   de: string;
   blurb: string;
   typing: boolean;
+  group: "topic" | "formal";
   words: Word[];
 };
 
-function parse(deck: (typeof DECK_SRC)[number]): Deck {
+/** Exam-topic decks first (their card ids must stay stable), then the formal-register decks. */
+const ALL_SRC: DeckSrc[] = [...DECK_SRC, ...FORMAL_SRC_1, ...FORMAL_SRC_2, ...FORMAL_SRC_3, ...FORMAL_SRC_4, ...FORMAL_SRC_5];
+
+// A word that already appears in an earlier deck is skipped, so it is only learned once.
+const seenGlobal = new Set<string>();
+
+function parse(deck: DeckSrc): Deck {
   let level: Level = "B1";
   const words: Word[] = [];
   const seen = new Set<string>();
@@ -33,14 +45,16 @@ function parse(deck: (typeof DECK_SRC)[number]): Deck {
     }
     const [de, en, ex = ""] = line.split(" | ").map((s) => s.trim());
     const id = `${deck.id}:${slug(de)}`;
-    if (!de || !en || seen.has(id)) continue;
+    const key = norm(de);
+    if (!de || !en || seen.has(id) || seenGlobal.has(key)) continue;
     seen.add(id);
+    seenGlobal.add(key);
     words.push({ id, deck: deck.id, de, en, ex, level });
   }
-  return { id: deck.id, title: deck.title, de: deck.de, blurb: deck.blurb, typing: deck.typing, words };
+  return { id: deck.id, title: deck.title, de: deck.de, blurb: deck.blurb, typing: deck.typing, group: deck.group ?? "topic", words };
 }
 
-export const DECKS: Deck[] = DECK_SRC.map(parse);
+export const DECKS: Deck[] = ALL_SRC.map(parse);
 export const WORDS: Word[] = DECKS.flatMap((d) => d.words);
 export const WORD_BY_ID: Record<string, Word> = Object.fromEntries(WORDS.map((w) => [w.id, w]));
 export const DECK_BY_ID: Record<string, Deck> = Object.fromEntries(DECKS.map((d) => [d.id, d]));

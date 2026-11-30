@@ -2,7 +2,18 @@
 // "# B1" / "# B2" / "# C1" set the level for the following lines.
 // Curated for Goethe/telc B1–C1 exam topics. Original example sentences.
 
-export const DECK_SRC: { id: string; title: string; de: string; blurb: string; typing: boolean; src: string }[] = [
+export type DeckSrc = {
+  id: string;
+  /** "topic" = exam-topic decks, "formal" = formal/official register (Amts- & Schriftsprache). */
+  group?: "topic" | "formal";
+  title: string;
+  de: string;
+  blurb: string;
+  typing: boolean;
+  src: string;
+};
+
+export const DECK_SRC: DeckSrc[] = [
   {
     id: "arbeit",
     title: "Work & careers",

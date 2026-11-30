@@ -1,13 +1,13 @@
 "use client";
 import Link from "next/link";
-import { ArrowRight, BookOpenText, ClipboardCheck, Flame, Layers } from "lucide-react";
+import { ArrowRight, BookOpenText, CalendarCheck, ClipboardCheck, Flame, Gamepad2, Layers, Zap } from "lucide-react";
 import { LEVELS, cn, daysBetween, pct, today, type Level } from "@/lib/core";
 import { TOPICS } from "@/lib/data/grammar";
 import { TESTS } from "@/lib/data/tests";
 import { MODULE_LABEL } from "@/lib/data/tests/types";
 import { WORDS } from "@/lib/data/words";
-import { learnedToday, streak, updateSettings, useHydrated, useStore } from "@/lib/store";
-import { Button, Card, Eyebrow } from "@/components/ui";
+import { learnedToday, streak, updateSettings, useHydrated, useStore, xpToday } from "@/lib/store";
+import { Bar, Button, Card, Eyebrow } from "@/components/ui";
 
 const LEVEL_RANK: Record<Level, number> = { B1: 1, B2: 2, C1: 3 };
 
@@ -65,6 +65,9 @@ export default function Today() {
   const learned = Object.keys(s.cards).length;
   const known = Object.values(s.cards).filter((c) => c.ivl >= 21).length;
   const countdown = s.settings.examDate ? daysBetween(day, s.settings.examDate) : null;
+  const xp = xpToday(s.days, day);
+  const goal = s.settings.dailyXp;
+  const checkToday = s.checks[day];
 
   // Grammar suggestion: weakest practised topic at or below level, otherwise the next untouched one.
   const eligible = TOPICS.filter((t) => LEVEL_RANK[t.level] <= LEVEL_RANK[level]);
@@ -108,10 +111,20 @@ export default function Today() {
             )}
           </p>
         </div>
-        <div className="flex items-center gap-2 rounded-full border border-line bg-surface px-3.5 py-1.5 text-sm">
-          <Flame size={16} className={st > 0 ? "text-accent" : "text-muted"} />
-          <span className="tabular font-medium">{st}</span>
-          <span className="text-muted">day streak</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 rounded-full border border-line bg-surface px-3.5 py-1.5 text-sm">
+            <Flame size={16} className={st > 0 ? "text-accent" : "text-muted"} />
+            <span className="tabular font-medium">{st}</span>
+            <span className="text-muted">day streak</span>
+          </div>
+          <div className="flex items-center gap-2 whitespace-nowrap rounded-full border border-line bg-surface px-3.5 py-1.5 text-sm" title="Daily XP goal">
+            <Zap size={16} className={xp >= goal ? "text-good" : "text-xp"} />
+            <span className="tabular font-medium">{xp}</span>
+            <span className="text-muted">/ {goal} XP</span>
+            <div className="w-14 shrink-0">
+              <Bar value={(xp / goal) * 100} tone={xp >= goal ? "good" : "accent"} />
+            </div>
+          </div>
         </div>
       </div>
 
@@ -119,10 +132,10 @@ export default function Today() {
         <Step
           n={1}
           icon={Layers}
-          title="Words"
-          detail={due + newLeft > 0 ? `${due} reviews due · ${newLeft} new words` : "All done for today"}
-          href="/words/review"
-          cta={due + newLeft > 0 ? "Review" : "Open"}
+          title="Words lesson"
+          detail={due + newLeft > 0 ? `${due} reviews due · ${newLeft} new words · checked for you` : "All done for today — practise or play"}
+          href="/words/learn"
+          cta={due + newLeft > 0 ? "Start" : "Practise"}
           done={due + newLeft === 0}
         />
         <Step
@@ -136,6 +149,15 @@ export default function Today() {
         />
         <Step
           n={3}
+          icon={CalendarCheck}
+          title="Daily check"
+          detail={checkToday ? `Today: ${checkToday.best}/${checkToday.max} — missed words return in your next lesson` : "15 questions on your weakest words and grammar"}
+          href="/check"
+          cta={checkToday ? "Retake" : "Check"}
+          done={!!checkToday}
+        />
+        <Step
+          n={4}
           icon={ClipboardCheck}
           title="Exam practice"
           detail={examPick ? examPick.label : `All ${level} modules attempted — retake the weakest one`}
@@ -144,6 +166,20 @@ export default function Today() {
           done={(todayLog?.test ?? 0) > 0}
         />
       </div>
+
+      <Link
+        href="/play"
+        className="group mt-3 flex items-center gap-4 rounded-xl border-2 border-dashed border-line-strong p-4 transition-colors hover:border-accent hover:bg-accent-soft sm:p-5"
+      >
+        <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-accent-soft text-accent">
+          <Gamepad2 size={18} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="font-medium">Low on focus? Play for two minutes</div>
+          <div className="truncate text-sm text-muted">Match pairs · der/die/das sprint · dictation · sentence builder · 5 more</div>
+        </div>
+        <ArrowRight size={16} className="text-muted transition-transform group-hover:translate-x-0.5" />
+      </Link>
 
       <div className="mt-10 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[

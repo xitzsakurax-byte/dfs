@@ -6,7 +6,7 @@ import { cn, seededShuffle, today } from "@/lib/core";
 import { DECK_BY_ID, WORD_BY_ID, WORDS, checkTyped, headword, wordsForLevel, type TypedResult, type Word } from "@/lib/data/words";
 import type { Grade } from "@/lib/srs";
 import { previewLabel } from "@/lib/srs";
-import { getState, gradeCard, learnedToday, useStore } from "@/lib/store";
+import { getState, gradeCard, learnedToday, useHydrated, useStore } from "@/lib/store";
 import { say } from "@/lib/speech";
 import { Bar, Button, ButtonLink, Pill, SpeakButton } from "@/components/ui";
 
@@ -43,6 +43,7 @@ const GRADES: { g: Grade; label: string; key: string; tone: string }[] = [
 ];
 
 export function Review({ deck, mode }: { deck: string | null; mode: "flip" | "type" }) {
+  const hydrated = useHydrated();
   const rate = useStore((s) => s.settings.rate);
   const voice = useStore((s) => s.settings.voice);
   const cards = useStore((s) => s.cards);
@@ -118,7 +119,7 @@ export function Review({ deck, mode }: { deck: string | null; mode: "flip" | "ty
     return () => window.removeEventListener("keydown", onKey);
   }, [word, revealed, reveal, grade, canType, suggested]);
 
-  if (!queue) return <div className="py-24 text-center text-muted">Loading…</div>;
+  if (!queue || !hydrated) return <div className="py-24 text-center text-muted">Loading…</div>;
 
   const deckName = deck ? DECK_BY_ID[deck]?.title : "Daily review";
 
