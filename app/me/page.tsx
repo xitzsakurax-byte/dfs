@@ -93,6 +93,13 @@ export default function MePage() {
             options={["5", "10", "15", "20"].map((n) => ({ value: n, label: n }))}
           />
         </Row>
+        <Row label="Daily XP goal" hint="Lessons, games and the daily check all earn XP">
+          <Segmented
+            value={String(s.settings.dailyXp)}
+            onChange={(v) => updateSettings({ dailyXp: Number(v) })}
+            options={["30", "50", "100", "200"].map((n) => ({ value: n, label: n }))}
+          />
+        </Row>
       </Card>
 
       <h2 className="mb-2 text-sm font-semibold uppercase tracking-[0.12em] text-muted">Listening & display</h2>
@@ -124,6 +131,16 @@ export default function MePage() {
               { value: "0.8", label: "Slow" },
               { value: "0.92", label: "Calm" },
               { value: "1", label: "Exam" },
+            ]}
+          />
+        </Row>
+        <Row label="Sound effects" hint="Short sounds for right and wrong answers">
+          <Segmented
+            value={s.settings.sound ? "on" : "off"}
+            onChange={(v) => updateSettings({ sound: v === "on" })}
+            options={[
+              { value: "on", label: "On" },
+              { value: "off", label: "Off" },
             ]}
           />
         </Row>

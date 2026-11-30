@@ -1,13 +1,14 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpenText, ClipboardCheck, House, Layers, UserRound } from "lucide-react";
+import { BookOpenText, ClipboardCheck, Gamepad2, House, Layers, UserRound } from "lucide-react";
 import { cn } from "@/lib/core";
 
 const NAV = [
   { href: "/", label: "Today", icon: House },
   { href: "/words", label: "Words", icon: Layers },
   { href: "/grammar", label: "Grammar", icon: BookOpenText },
+  { href: "/play", label: "Play", icon: Gamepad2 },
   { href: "/tests", label: "Tests", icon: ClipboardCheck },
   { href: "/me", label: "Me", icon: UserRound },
 ];
@@ -18,7 +19,12 @@ function active(path: string, href: string) {
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname() ?? "/";
-  const focus = /^\/tests\/[^/]+\/[^/]+/.test(path) || path.startsWith("/words/review");
+  const focus =
+    /^\/tests\/[^/]+\/[^/]+/.test(path) ||
+    path.startsWith("/words/review") ||
+    path.startsWith("/words/learn") ||
+    path.startsWith("/check") ||
+    /^\/play\/[^/]+/.test(path);
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -75,7 +81,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           aria-label="Main"
           className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
         >
-          <div className="mx-auto grid max-w-md grid-cols-5">
+          <div className="mx-auto grid max-w-md grid-cols-6">
             {NAV.map((n) => {
               const on = active(path, n.href);
               const Icon = n.icon;

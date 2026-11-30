@@ -14,6 +14,9 @@ export type Settings = {
   newPerDay: number;
   rate: number; // speech rate for listening
   voice: string; // preferred voice name, "" = auto
+  sound: boolean; // short sound effects in lessons and games
+  dailyXp: number; // daily XP goal
+  playSource: string; // word pool for games: "mine", a level or a deck id
 };
 
 export type Attempt = {
@@ -25,7 +28,9 @@ export type Attempt = {
   seconds?: number;
 };
 
-export type Day = { reviews: number; learned: number; grammar: number; test: number };
+export type Day = { reviews: number; learned: number; grammar: number; test: number; xp?: number };
+
+export type CheckResult = { score: number; max: number; best: number; tries: number };
 
 export type State = {
   v: 2;
@@ -34,16 +39,20 @@ export type State = {
   grammar: Record<string, { right: number; total: number; wrong: string[]; at: string }>;
   attempts: Record<string, Attempt>; // key: testId/moduleId
   days: Record<string, Day>;
+  checks: Record<string, CheckResult>; // key: day
+  best: Record<string, number>; // game high scores
   onboarded: boolean;
 };
 
 export const DEFAULT_STATE: State = {
   v: 2,
-  settings: { level: "B1", examDate: "", newPerDay: 10, rate: 0.92, voice: "" },
+  settings: { level: "B1", examDate: "", newPerDay: 10, rate: 0.92, voice: "", sound: true, dailyXp: 50, playSource: "" },
   cards: {},
   grammar: {},
   attempts: {},
   days: {},
+  checks: {},
+  best: {},
   onboarded: false,
 };
 
@@ -132,8 +141,8 @@ export function useHydrated(): boolean {
 
 function bump(s: State, field: keyof Day, n = 1): State {
   const d = today();
-  const cur = s.days[d] ?? { reviews: 0, learned: 0, grammar: 0, test: 0 };
-  return { ...s, days: { ...s.days, [d]: { ...cur, [field]: cur[field] + n } } };
+  const cur = s.days[d] ?? { reviews: 0, learned: 0, grammar: 0, test: 0, xp: 0 };
+  return { ...s, days: { ...s.days, [d]: { ...cur, [field]: (cur[field] ?? 0) + n } } };
 }
 
 export function updateSettings(patch: Partial<Settings>) {
@@ -146,6 +155,52 @@ export function gradeCard(id: string, grade: Grade) {
     const next = schedule(prev, grade, today());
     const withCard = { ...s, cards: { ...s.cards, [id]: next } };
     return bump(withCard, prev ? "reviews" : "learned");
+  });
+}
+
+/**
+ * Grade a word after a lesson, where answers are checked automatically.
+ * New words: clean → "good", with mistakes → "hard". Reviews: clean → "good",
+ * any mistake → a lapse, but since the word was relearned in the lesson it returns tomorrow.
+ */
+export function gradeLesson(id: string, mistakes: number) {
+  setState((s) => {
+    const prev = s.cards[id];
+    const day = today();
+    let next: Card;
+    if (!prev) next = schedule(undefined, mistakes ? 1 : 2, day);
+    else if (!mistakes) next = schedule(prev, 2, day);
+    else next = { ...schedule(prev, 0, day), ivl: 1, due: addDays(day, 1) };
+    const withCard = { ...s, cards: { ...s.cards, [id]: next } };
+    return bump(withCard, prev ? "reviews" : "learned");
+  });
+}
+
+/** A word missed in the daily check comes back in the next lesson. */
+export function markDue(id: string) {
+  setState((s) => {
+    const c = s.cards[id];
+    if (!c) return s;
+    return { ...s, cards: { ...s.cards, [id]: { ...c, due: today() } } };
+  });
+}
+
+export function addXp(n: number) {
+  if (n > 0) setState((s) => bump(s, "xp", n));
+}
+
+export function saveBest(game: string, score: number) {
+  setState((s) => (score > (s.best[game] ?? 0) ? { ...s, best: { ...s.best, [game]: score } } : s));
+}
+
+export function saveCheck(score: number, max: number) {
+  setState((s) => {
+    const d = today();
+    const prev = s.checks[d];
+    const next: CheckResult = prev
+      ? { ...prev, best: Math.max(prev.best, score), tries: prev.tries + 1 }
+      : { score, max, best: score, tries: 1 };
+    return { ...s, checks: { ...s.checks, [d]: next } };
   });
 }
 
@@ -186,7 +241,7 @@ export function importJSON(raw: string): boolean {
 export function streak(days: State["days"], day: string): number {
   const active = (d: string) => {
     const x = days[d];
-    return !!x && x.reviews + x.learned + x.grammar + x.test > 0;
+    return !!x && x.reviews + x.learned + x.grammar + x.test + (x.xp ?? 0) > 0;
   };
   let n = 0;
   let cur = active(day) ? day : addDays(day, -1);
@@ -199,4 +254,8 @@ export function streak(days: State["days"], day: string): number {
 
 export function learnedToday(days: State["days"], day: string): number {
   return days[day]?.learned ?? 0;
+}
+
+export function xpToday(days: State["days"], day: string): number {
+  return days[day]?.xp ?? 0;
 }

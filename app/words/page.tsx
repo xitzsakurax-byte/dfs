@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { Keyboard, Layers, Search } from "lucide-react";
+import { GraduationCap, Keyboard, Layers, Search } from "lucide-react";
 import { cn, today, type Level } from "@/lib/core";
 import { DECKS, WORDS, headword } from "@/lib/data/words";
 import { learnedToday, useHydrated, useStore } from "@/lib/store";
@@ -30,7 +30,7 @@ export default function WordsPage() {
   return (
     <div>
       <PageHead eyebrow="Wortschatz" title="Words">
-        {WORDS.length} B1–C1 words and phrases grouped by exam topic. Spaced repetition shows each word again just before you would forget it, so ten minutes a day is enough.
+        {WORDS.length.toLocaleString("en")} B1–C1 words and phrases: exam topics plus formal German — authorities, law, letters, business, academic language and connectors. Lessons introduce new words and check every answer for you; spaced repetition brings each word back just before you would forget it.
       </PageHead>
 
       <Card className="mb-10 p-5 sm:p-6">
@@ -49,12 +49,15 @@ export default function WordsPage() {
               <div className="tabular text-3xl font-semibold">{hydrated ? all.learned : "–"}</div>
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <ButtonLink href="/words/review" variant="ghost">
+              <Layers size={16} /> Classic cards
+            </ButtonLink>
             <ButtonLink href="/words/review?mode=type" variant="secondary">
               <Keyboard size={16} /> Type mode
             </ButtonLink>
-            <ButtonLink href="/words/review">
-              <Layers size={16} /> Start review
+            <ButtonLink href="/words/learn">
+              <GraduationCap size={16} /> Start lesson
             </ButtonLink>
           </div>
         </div>
@@ -64,39 +67,50 @@ export default function WordsPage() {
         </p>
       </Card>
 
-      <h2 className="mb-3 text-lg font-semibold tracking-tight">Decks</h2>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {DECKS.map((d) => {
-          const st = deckStats(d.id, cards);
-          return (
-            <div key={d.id} className="rounded-xl border border-line bg-surface p-4 shadow-card">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <div className="font-medium">{d.title}</div>
-                  <div className="de text-sm text-muted">{d.de}</div>
+      {([
+        { group: "topic", title: "Exam topics", hint: "Themes that come up in every Goethe module." },
+        { group: "formal", title: "Formal German", hint: "Amts- und Schriftsprache: forms, letters, contracts, reports and debate — the register of Schreiben and C1 Lesen." },
+      ] as const).map((sec) => (
+        <section key={sec.group} className="mb-10">
+          <h2 className="text-lg font-semibold tracking-tight">{sec.title}</h2>
+          <p className="mb-3 text-sm text-muted">{sec.hint}</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {DECKS.filter((d) => d.group === sec.group).map((d) => {
+              const st = deckStats(d.id, cards);
+              return (
+                <div key={d.id} className="rounded-xl border border-line bg-surface p-4 shadow-card">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="font-medium">{d.title}</div>
+                      <div className="de text-sm text-muted">{d.de}</div>
+                    </div>
+                    <span className="tabular text-sm text-muted">
+                      {hydrated ? st.learned : 0}/{st.total}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-sm leading-snug text-ink-2">{d.blurb}</p>
+                  <Bar value={hydrated ? (st.learned / st.total) * 100 : 0} className="mt-3" />
+                  <div className="mt-3 flex gap-2">
+                    <Link href={`/words/learn?deck=${d.id}`} className="rounded-md bg-btn px-2.5 py-1 text-sm font-medium text-btn-ink hover:opacity-90">
+                      Learn
+                    </Link>
+                    <Link href={`/words/review?deck=${d.id}`} className="rounded-md bg-surface-2 px-2.5 py-1 text-sm hover:bg-line">
+                      Cards
+                    </Link>
+                    {d.typing && (
+                      <Link href={`/words/review?deck=${d.id}&mode=type`} className="rounded-md px-2.5 py-1 text-sm text-ink-2 hover:bg-surface-2">
+                        Type
+                      </Link>
+                    )}
+                  </div>
                 </div>
-                <span className="tabular text-sm text-muted">
-                  {hydrated ? st.learned : 0}/{st.total}
-                </span>
-              </div>
-              <p className="mt-2 text-sm leading-snug text-ink-2">{d.blurb}</p>
-              <Bar value={hydrated ? (st.learned / st.total) * 100 : 0} className="mt-3" />
-              <div className="mt-3 flex gap-2">
-                <Link href={`/words/review?deck=${d.id}`} className="rounded-md bg-surface-2 px-2.5 py-1 text-sm hover:bg-line">
-                  Study
-                </Link>
-                {d.typing && (
-                  <Link href={`/words/review?deck=${d.id}&mode=type`} className="rounded-md px-2.5 py-1 text-sm text-ink-2 hover:bg-surface-2">
-                    Type
-                  </Link>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+              );
+            })}
+          </div>
+        </section>
+      ))}
 
-      <h2 className="mb-3 mt-12 text-lg font-semibold tracking-tight">Look up</h2>
+      <h2 className="mb-3 mt-2 text-lg font-semibold tracking-tight">Look up</h2>
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative min-w-0 flex-1">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
