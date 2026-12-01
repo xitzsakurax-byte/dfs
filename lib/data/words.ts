@@ -18,6 +18,9 @@ import { CORE_SRC_9 } from "./words-core-9";
 import { CORE_SRC_10 } from "./words-core-10";
 import { CORE_SRC_11 } from "./words-core-11";
 
+/** The owner's own deck, built at runtime from the B1 Tutor's vocab.md (lib/coach.ts). */
+export const PERSONAL_DECK = "meine-woerter";
+
 export type Word = {
   id: string;
   deck: string;

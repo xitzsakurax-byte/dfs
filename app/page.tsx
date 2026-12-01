@@ -2,7 +2,9 @@
 import Link from "next/link";
 import { ArrowRight, BookOpenText, CalendarCheck, ClipboardCheck, CloudUpload, Flame, Gamepad2, Layers, Zap } from "lucide-react";
 import { LEVELS, cn, daysBetween, pct, today, type Level } from "@/lib/core";
-import { TOPICS } from "@/lib/data/grammar";
+import { TOPICS, TOPIC_BY_ID } from "@/lib/data/grammar";
+import { focusTopics, useCoach } from "@/lib/coach";
+import { CoachCard } from "@/components/coach/CoachCard";
 import { TESTS } from "@/lib/data/tests";
 import { MODULE_LABEL } from "@/lib/data/tests/types";
 import { WORDS } from "@/lib/data/words";
@@ -53,6 +55,7 @@ function Onboarding() {
 export default function Today() {
   const hydrated = useHydrated();
   const s = useStore((st) => st);
+  const coach = useCoach();
 
   if (!hydrated) return <div className="py-24" />;
   if (!s.onboarded) return <Onboarding />;
@@ -72,14 +75,17 @@ export default function Today() {
   const checkToday = s.checks[day];
 
   // Grammar suggestion: weakest practised topic at or below level, otherwise the next untouched one.
-  const eligible = TOPICS.filter((t) => LEVEL_RANK[t.level] <= LEVEL_RANK[level]);
+  const eligible = TOPICS.filter((t) => LEVEL_RANK[t.level] <= LEVEL_RANK[level] && t.group !== "fehler");
   const practised = eligible.filter((t) => s.grammar[t.id]?.total);
   const weakest = practised
     .map((t) => ({ t, acc: pct(s.grammar[t.id].right, s.grammar[t.id].total), wrong: s.grammar[t.id].wrong.length }))
     .filter((x) => x.acc < 85 || x.wrong > 0)
     .sort((a, b) => a.acc - b.acc)[0];
   const untouched = eligible.find((t) => !s.grammar[t.id]?.total);
-  const grammarPick = weakest?.t ?? untouched ?? eligible[0];
+  // Personal plan first: the error group that matters most right now.
+  const focusPick = focusTopics(coach.doc, s)[0];
+  const grammarPick = (focusPick && TOPIC_BY_ID[focusPick.topic]) || weakest?.t || untouched || eligible[0];
+  const grammarWhy = focusPick ? focusPick.reasons[0] : weakest ? `Your weakest topic so far (${weakest.acc}%)` : `${grammarPick.en} · ${grammarPick.level}`;
 
   // Exam suggestion: first module of the level's tests that has not been attempted.
   const levelTests = TESTS.filter((t) => t.level === level);
@@ -130,6 +136,8 @@ export default function Today() {
         </div>
       </div>
 
+      <CoachCard doc={coach.doc} state={s} />
+
       <div className="space-y-3">
         <Step
           n={1}
@@ -148,7 +156,7 @@ export default function Today() {
           n={2}
           icon={BookOpenText}
           title={`Grammar: ${grammarPick.title}`}
-          detail={weakest ? `Your weakest topic so far (${weakest.acc}%)` : `${grammarPick.en} · ${grammarPick.level}`}
+          detail={grammarWhy}
           href={`/grammar/${grammarPick.id}`}
           cta="Drill"
           done={(todayLog?.grammar ?? 0) >= 10}

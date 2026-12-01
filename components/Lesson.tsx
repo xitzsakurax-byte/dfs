@@ -8,9 +8,10 @@ import { Flame, Gamepad2, Sparkles, Trophy, X } from "lucide-react";
 import { cn, pct, seededShuffle, today } from "@/lib/core";
 import type { Level } from "@/lib/core";
 import { DECK_BY_ID, WORD_BY_ID, wordsForLevel, wordsOfLevel, type Word } from "@/lib/data/words";
-import { adaptLevel, check, exerciseFor, make, type Ex } from "@/lib/exercises";
+import { adaptLevel, answerInfo, check, exerciseFor, make, type Ex } from "@/lib/exercises";
 import { sfx } from "@/lib/sfx";
 import { isLeech, stability, type Card } from "@/lib/srs";
+import { preferredKinds } from "@/lib/coach";
 import { addXp, getState, gradeLesson, learnedToday, recentAccuracy, recordAnswer, useHydrated, useStore } from "@/lib/store";
 import { Bar, Button, ButtonLink } from "@/components/ui";
 import { ExerciseView, Feedback, type Answered } from "@/components/Exercise";
@@ -48,7 +49,9 @@ function buildPlan(deck: string | null, level: Level | null, forcePractice = fal
   const s = getState();
   const day = today();
   const acc = recentAccuracy(s.recent);
-  const inDeck = (id: string) => (!deck || id.startsWith(deck + ":")) && (!level || WORD_BY_ID[id]?.level === level);
+  const prefer = preferredKinds(s);
+  const deckIds = deck ? new Set((DECK_BY_ID[deck]?.words ?? []).map((w) => w.id)) : null;
+  const inDeck = (id: string) => (!deckIds || deckIds.has(id)) && (!level || WORD_BY_ID[id]?.level === level);
   const dueAll = Object.entries(s.cards).filter(([id, c]) => c.due <= day && inDeck(id) && WORD_BY_ID[id]);
   const due = dueAll
     .sort((a, b) => a[1].due.localeCompare(b[1].due))
@@ -82,7 +85,7 @@ function buildPlan(deck: string | null, level: Level | null, forcePractice = fal
   // so each review is a group of steps that stays together when the lesson is shuffled.
   const reviewGroups: Step[][] = reviewWords.map(({ w, lv, leech }) => {
     tracks[w.id] = { mistakes: 0, pending: leech ? 2 : 1, isNew: false };
-    const test = step(exerciseFor(w, lv), w);
+    const test = step(exerciseFor(w, lv, undefined, prefer), w);
     return leech ? [step({ kind: "intro", w }, w), test] : [test];
   });
 
@@ -95,7 +98,7 @@ function buildPlan(deck: string | null, level: Level | null, forcePractice = fal
     for (const w of pair) {
       const m = make(w, "meaning") ?? make(w, "recall");
       if (m) steps.push(step(m, w));
-      const second = exerciseFor(w, adaptLevel(1, acc), "meaning");
+      const second = exerciseFor(w, adaptLevel(1, acc), "meaning", prefer);
       seconds.push([step(second, w)]);
       tracks[w.id] = { mistakes: 0, pending: (m ? 2 : 1) + 1, isNew: true };
     }
@@ -141,7 +144,7 @@ export function Lesson({ deck, level = null }: { deck: string | null; level?: Le
         setPos((p) => p + 1);
         return;
       }
-      recordAnswer(verdict.ok);
+      recordAnswer(verdict.ok, answerInfo(cur.ex, given));
       if (verdict.ok) {
         sfx.right();
         if (t) {

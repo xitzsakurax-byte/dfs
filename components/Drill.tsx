@@ -3,15 +3,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, RotateCcw, X } from "lucide-react";
 import { cn, norm, seededShuffle } from "@/lib/core";
 import type { GItem } from "@/lib/data/grammar";
-import { itemId } from "@/lib/data/grammar";
-import { recordGrammar, useStore } from "@/lib/store";
+import { grammarOk, itemId } from "@/lib/data/grammar";
+import { recordAnswer, recordGrammar, useStore } from "@/lib/store";
 import { Bar, Button } from "@/components/ui";
 
 type Entry = { item: GItem; i: number };
 
 function isRight(item: GItem, given: string) {
-  const ok = [item.a, ...(item.alt ?? [])].map(norm);
-  return ok.includes(norm(given));
+  return grammarOk(item, given, norm);
 }
 
 export function Drill({ topic, items }: { topic: string; items: GItem[] }) {
@@ -39,6 +38,7 @@ export function Drill({ topic, items }: { topic: string; items: GItem[] }) {
     const ok = isRight(entry.item, v);
     setResults((r) => [...r, ok]);
     recordGrammar(topic, itemId(topic, entry.i), ok);
+    recordAnswer(ok, { k: `grammar:${topic}`, w: itemId(topic, entry.i), g: v, a: entry.item.a });
   }
 
   function next() {

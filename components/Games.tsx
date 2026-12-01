@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, Clock, Flame, RotateCcw, Trophy, X, Zap } from "lucide-react";
 import { cn, hash } from "@/lib/core";
 import { headword, type Word } from "@/lib/data/words";
-import { check, make, shuffle, type Ex } from "@/lib/exercises";
+import { answerInfo, check, make, shuffle, type Ex } from "@/lib/exercises";
 import { GAME_BY_ID, defaultSource, poolFor, sourceLabel, type GameDef, type GameId } from "@/lib/games";
 import { sfx } from "@/lib/sfx";
 import { addXp, getState, recordAnswer, saveBest, useHydrated, useStore } from "@/lib/store";
@@ -330,6 +330,7 @@ function ArticleRush({ pool, seconds, onDone }: { pool: Word[]; seconds: number;
     (a: Article) => {
       if (!running || !w || !answer || flash) return;
       const ok = a === answer;
+      recordAnswer(ok, { k: "article", w: w.id, g: a, a: answer });
       if (ok) {
         sfx.right();
         setScore((s) => s + 1 + Math.floor(combo / 5));
@@ -522,7 +523,7 @@ function RoundGame({ game, pool, onDone }: { game: GameDef; pool: Word[]; onDone
     (given: string) => {
       if (!ex || answered) return;
       const verdict = check(ex, given);
-      recordAnswer(verdict.ok);
+      recordAnswer(verdict.ok, answerInfo(ex, given));
       if (verdict.ok) {
         sfx.right();
         setRight((r) => r + 1);

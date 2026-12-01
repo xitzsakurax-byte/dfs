@@ -35,6 +35,7 @@ export function authMessage(err: unknown): string {
   if (code === "weak_password" || m.includes("password should")) return "That password is too weak. Use at least 10 characters with letters and numbers.";
   if (code === "over_request_rate_limit" || code === "over_email_send_rate_limit" || m.includes("rate limit") || m.includes("too many"))
     return "Too many attempts. Please wait a few minutes and try again.";
+  if (m.includes("private") && m.includes("sign-ups are closed")) return "This GermanForge is private — only its owner can create an account.";
   if (m.includes("email address not authorized") || m.includes("not authorized"))
     return "This email can't receive messages from the app yet (the project only sends to approved addresses). Use the owner's email, or ask for custom email sending to be set up.";
   if (code === "mfa_verification_failed" || m.includes("invalid totp") || m.includes("invalid code")) return "That code is not right. Check the time on your phone and try the newest code.";

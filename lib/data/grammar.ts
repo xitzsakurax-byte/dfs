@@ -2,10 +2,14 @@
 // If `o` (distractors) is given the item is multiple choice, otherwise the learner types the answer.
 // All exercises are original.
 import type { Level } from "../core";
+import { FEHLER_TOPICS } from "./fehler";
 
-export type GItem = { q: string; a: string; o?: string[]; alt?: string[]; x: string };
+/** cs: the answer is checked case-sensitively (e.g. Sie vs sie). */
+export type GItem = { q: string; a: string; o?: string[]; alt?: string[]; x: string; cs?: boolean };
 export type Topic = {
   id: string;
+  /** "fehler" = drills for the owner's recurring mistakes (lib/data/fehler.ts). */
+  group?: "fehler";
   title: string;
   en: string;
   level: Level;
@@ -14,7 +18,7 @@ export type Topic = {
   items: GItem[];
 };
 
-export const TOPICS: Topic[] = [
+const GRAMMAR_TOPICS: Topic[] = [
   {
     id: "kausal-konzessiv",
     title: "weil, denn, deshalb, obwohl, trotzdem",
@@ -446,8 +450,18 @@ export const TOPICS: Topic[] = [
   },
 ];
 
+export const TOPICS: Topic[] = [...GRAMMAR_TOPICS, ...FEHLER_TOPICS];
+
 export const TOPIC_BY_ID: Record<string, Topic> = Object.fromEntries(TOPICS.map((t) => [t.id, t]));
 
 export function itemId(topic: string, i: number) {
   return `${topic}#${i}`;
+}
+
+
+/** Is `given` an accepted answer for a grammar item? */
+export function grammarOk(item: GItem, given: string, norm: (s: string) => string): boolean {
+  const answers = [item.a, ...(item.alt ?? [])];
+  if (item.cs) return answers.map((a) => a.trim()).includes(given.trim().replace(/\s+/g, " "));
+  return answers.map(norm).includes(norm(given));
 }

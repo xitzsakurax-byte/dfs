@@ -343,6 +343,7 @@ async function boot(): Promise<SyncEngine> {
   e.subscribe(notifyStatus);
   notifyStatus();
 
+  let coachFor: string | null = null;
   sb.auth.onAuthStateChange((event, session) => {
     const u = session?.user ? { id: session.user.id, email: session.user.email ?? null } : null;
     // Defer: Supabase recommends not awaiting other auth calls inside this callback.
@@ -350,6 +351,14 @@ async function boot(): Promise<SyncEngine> {
       setCurrentUser(u);
       e.setUser(u);
       if (u && event === "MFA_CHALLENGE_VERIFIED") void e.run();
+      // The owner's personal plan (B1 Tutor data) follows the account.
+      if (u && (u.id !== coachFor || event === "MFA_CHALLENGE_VERIFIED")) {
+        coachFor = u.id;
+        void import("./coach").then((m) => m.loadCoach());
+      } else if (!u && coachFor) {
+        coachFor = null;
+        void import("./coach").then((m) => m.clearCoach());
+      }
     }, 0);
   });
 
