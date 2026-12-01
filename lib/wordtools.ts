@@ -27,7 +27,9 @@ export function nounInfo(de: string): NounInfo | null {
   if (!m) return null;
   const [, article, noun, rest] = m;
   const pluralOnly = /\bPl\./.test(notes);
-  return { article: article as Article, noun, plural: rest ? pluralForm(noun, rest.trim()) : null, pluralOnly };
+  // "der Kellner, - / die Kellnerin, -nen": the plural note is the part before the slash.
+  const note = rest ? rest.split(" / ")[0].trim() : "";
+  return { article: article as Article, noun, plural: note ? pluralForm(noun, note) : null, pluralOnly };
 }
 
 export function articleOf(de: string): Article | null {
@@ -50,7 +52,7 @@ export function umlaut(noun: string): string | null {
   return null;
 }
 
-const SUFFIXES = new Set(["", "e", "en", "n", "er", "s", "se", "nen"]);
+const SUFFIXES = new Set(["", "e", "en", "n", "er", "s", "se", "nen", "ten", "ien"]);
 
 /** Turn a dictionary plural note ("-en", "¨-e", "-", "Stipendien", "-daten") into the plural word. */
 export function pluralForm(noun: string, note: string): string | null {

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BookOpenText, ClipboardCheck, Gamepad2, House, Layers, UserRound } from "lucide-react";
 import { cn } from "@/lib/core";
+import { SyncBadge } from "@/components/SyncBadge";
 
 const NAV = [
   { href: "/", label: "Today", icon: House },
@@ -24,6 +25,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     path.startsWith("/words/review") ||
     path.startsWith("/words/learn") ||
     path.startsWith("/check") ||
+    path.startsWith("/auth/") ||
     /^\/play\/[^/]+/.test(path);
 
   return (
@@ -58,10 +60,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
             >
               Exam guide
             </Link>
+            <SyncBadge className="ml-1" />
           </nav>
-          <Link href="/exams" className="text-sm text-muted hover:text-ink md:hidden">
-            Exam guide
-          </Link>
+          <div className="flex items-center gap-1 md:hidden">
+            <Link href="/exams" className="px-2 text-sm text-muted hover:text-ink">
+              Exam guide
+            </Link>
+            <SyncBadge />
+          </div>
         </div>
       </header>
 
@@ -71,7 +77,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
       <footer className="hidden border-t border-line md:block">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-6 text-xs text-muted">
-          <span>GermanForge · Goethe-Zertifikat B1–C1 · progress stays on this device</span>
+          <span>GermanForge · Goethe-Zertifikat B1–C1 · saved on this device, synced when you sign in</span>
           <span>Original practice material in the official Goethe exam format. Not affiliated with the Goethe-Institut.</span>
         </div>
       </footer>

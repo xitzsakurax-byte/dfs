@@ -1,12 +1,13 @@
 "use client";
 import Link from "next/link";
-import { ArrowRight, BookOpenText, CalendarCheck, ClipboardCheck, Flame, Gamepad2, Layers, Zap } from "lucide-react";
+import { ArrowRight, BookOpenText, CalendarCheck, ClipboardCheck, CloudUpload, Flame, Gamepad2, Layers, Zap } from "lucide-react";
 import { LEVELS, cn, daysBetween, pct, today, type Level } from "@/lib/core";
 import { TOPICS } from "@/lib/data/grammar";
 import { TESTS } from "@/lib/data/tests";
 import { MODULE_LABEL } from "@/lib/data/tests/types";
 import { WORDS } from "@/lib/data/words";
-import { learnedToday, streak, updateSettings, useHydrated, useStore, xpToday } from "@/lib/store";
+import { hasProgress, learnedToday, streak, updateSettings, useHydrated, useStore, xpToday } from "@/lib/store";
+import { useAuth } from "@/lib/sync";
 import { Bar, Button, Card, Eyebrow } from "@/components/ui";
 
 const LEVEL_RANK: Record<Level, number> = { B1: 1, B2: 2, C1: 3 };
@@ -59,7 +60,8 @@ export default function Today() {
   const day = today();
   const level = s.settings.level;
   const due = Object.values(s.cards).filter((c) => c.due <= day).length;
-  const newLeft = Math.max(0, s.settings.newPerDay - learnedToday(s.days, day));
+  // Same rule as the lesson: a big review backlog pauses new words so the load can't snowball.
+  const newLeft = due >= 100 ? 0 : Math.max(0, s.settings.newPerDay - learnedToday(s.days, day));
   const todayLog = s.days[day];
   const st = streak(s.days, day);
   const learned = Object.keys(s.cards).length;
@@ -133,7 +135,11 @@ export default function Today() {
           n={1}
           icon={Layers}
           title="Words lesson"
-          detail={due + newLeft > 0 ? `${due} reviews due · ${newLeft} new words · checked for you` : "All done for today — practise or play"}
+          detail={
+            due + newLeft > 0
+              ? `${due} reviews due · ${newLeft} new words${due >= 100 ? " (paused until reviews are down)" : ""} · checked for you`
+              : "All done for today — practise or play"
+          }
           href="/words/learn"
           cta={due + newLeft > 0 ? "Start" : "Practise"}
           done={due + newLeft === 0}
@@ -181,6 +187,8 @@ export default function Today() {
         <ArrowRight size={16} className="text-muted transition-transform group-hover:translate-x-0.5" />
       </Link>
 
+      <SavePrompt progress={hasProgress(s)} />
+
       <div className="mt-10 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
           { label: "Words learned", value: learned, hint: `of ${WORDS.length}` },
@@ -207,5 +215,26 @@ export default function Today() {
         </Card>
       )}
     </div>
+  );
+}
+
+/** A gentle nudge to create an account once there is progress worth keeping. */
+function SavePrompt({ progress }: { progress: boolean }) {
+  const { ready, user } = useAuth();
+  if (!ready || user || !progress) return null;
+  return (
+    <Link
+      href="/account"
+      className="mt-3 flex items-center gap-4 rounded-xl border border-line bg-surface p-4 transition-colors hover:bg-surface-2 sm:p-5"
+    >
+      <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-good-soft text-good">
+        <CloudUpload size={18} />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="font-medium">Keep your progress safe</div>
+        <div className="text-sm text-muted">Right now it lives only in this browser. Create a free account to back it up and learn on any device.</div>
+      </div>
+      <ArrowRight size={16} className="text-muted" />
+    </Link>
   );
 }

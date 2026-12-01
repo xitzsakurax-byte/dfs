@@ -46,6 +46,7 @@ export function Review({ deck, mode }: { deck: string | null; mode: "flip" | "ty
   const hydrated = useHydrated();
   const rate = useStore((s) => s.settings.rate);
   const voice = useStore((s) => s.settings.voice);
+  const retention = useStore((s) => s.settings.retention);
   const cards = useStore((s) => s.cards);
   // Rendered client-side only (inside a Suspense boundary that reads search params).
   const [queue, setQueue] = useState<Item[] | null>(() => (typeof window === "undefined" ? null : buildQueue(deck)));
@@ -254,7 +255,7 @@ export function Review({ deck, mode }: { deck: string | null; mode: "flip" | "ty
               >
                 {label}
                 <span className="mt-0.5 text-[11px] font-normal text-muted">
-                  {previewLabel(card, g, day)} · {key}
+                  {previewLabel(card, g, day, retention)} · {key}
                 </span>
               </button>
             ))}

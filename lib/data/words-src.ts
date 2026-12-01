@@ -4,8 +4,11 @@
 
 export type DeckSrc = {
   id: string;
-  /** "topic" = exam-topic decks, "formal" = formal/official register (Amts- & Schriftsprache). */
-  group?: "topic" | "formal";
+  /**
+   * "core" = everyday and general vocabulary by level, "topic" = exam-topic decks,
+   * "formal" = formal/official register (Amts- & Schriftsprache).
+   */
+  group?: "core" | "topic" | "formal";
   title: string;
   de: string;
   blurb: string;

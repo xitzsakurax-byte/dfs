@@ -6,10 +6,12 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Flame, Gamepad2, Sparkles, Trophy, X } from "lucide-react";
 import { cn, pct, seededShuffle, today } from "@/lib/core";
-import { DECK_BY_ID, WORD_BY_ID, wordsForLevel, type Word } from "@/lib/data/words";
-import { check, exerciseFor, make, type Ex } from "@/lib/exercises";
+import type { Level } from "@/lib/core";
+import { DECK_BY_ID, WORD_BY_ID, wordsForLevel, wordsOfLevel, type Word } from "@/lib/data/words";
+import { adaptLevel, check, exerciseFor, make, type Ex } from "@/lib/exercises";
 import { sfx } from "@/lib/sfx";
-import { addXp, getState, gradeLesson, learnedToday, useHydrated, useStore } from "@/lib/store";
+import { isLeech, stability, type Card } from "@/lib/srs";
+import { addXp, getState, gradeLesson, learnedToday, recentAccuracy, recordAnswer, useHydrated, useStore } from "@/lib/store";
 import { Bar, Button, ButtonLink } from "@/components/ui";
 import { ExerciseView, Feedback, type Answered } from "@/components/Exercise";
 
@@ -18,36 +20,50 @@ const REVIEWS_PER_LESSON = 12;
 const XP_RIGHT = 10;
 
 type Step = { uid: number; ex: Ex; wordId: string };
-type Track = { mistakes: number; pending: number; isNew: boolean };
+type Track = { mistakes: number; pending: number; isNew: boolean; typo?: boolean };
 type Plan = { steps: Step[]; tracks: Record<string, Track>; practice: boolean; newCount: number; reviewCount: number };
 
 let uidSeq = 1;
 const step = (ex: Ex, w: Word): Step => ({ uid: uidSeq++, ex, wordId: w.id });
 
-function strength(ivl: number, lapses: number): 1 | 2 | 3 {
-  const base = ivl <= 2 ? 1 : ivl <= 20 ? 2 : 3;
-  return Math.max(1, base - (lapses >= 3 ? 1 : 0)) as 1 | 2 | 3;
+/** How well a word is known, from its FSRS stability: 1 shaky, 2 getting there, 3 solid. */
+function strength(c: Card): 1 | 2 | 3 {
+  if (isLeech(c)) return 1;
+  const st = stability(c);
+  return st < 4 ? 1 : st < 21 ? 2 : 3;
 }
 
-function buildPlan(deck: string | null, forcePractice = false): Plan {
+/**
+ * New words allowed in this lesson. Reviews come first: when many are waiting, fewer new
+ * words are added so the daily load can't snowball (the main reason people quit SRS).
+ */
+function newAllowance(dueCount: number, perDay: number, learned: number, pinned: boolean): number {
+  const left = pinned ? NEW_PER_LESSON : Math.max(0, perDay - learned);
+  if (dueCount >= 100) return 0;
+  const cap = dueCount >= 50 ? Math.ceil(NEW_PER_LESSON / 2) : NEW_PER_LESSON;
+  return Math.min(cap, left);
+}
+
+function buildPlan(deck: string | null, level: Level | null, forcePractice = false): Plan {
   const s = getState();
   const day = today();
-  const inDeck = (id: string) => !deck || id.startsWith(deck + ":");
-  const due = Object.entries(s.cards)
-    .filter(([id, c]) => c.due <= day && inDeck(id) && WORD_BY_ID[id])
+  const acc = recentAccuracy(s.recent);
+  const inDeck = (id: string) => (!deck || id.startsWith(deck + ":")) && (!level || WORD_BY_ID[id]?.level === level);
+  const dueAll = Object.entries(s.cards).filter(([id, c]) => c.due <= day && inDeck(id) && WORD_BY_ID[id]);
+  const due = dueAll
     .sort((a, b) => a[1].due.localeCompare(b[1].due))
     .slice(0, 60)
     .map(([id]) => id);
   const reviews = seededShuffle(due, day + Date.now()).slice(0, REVIEWS_PER_LESSON);
-  const pool = deck ? (DECK_BY_ID[deck]?.words ?? []) : wordsForLevel(s.settings.level);
-  const allowance = deck ? NEW_PER_LESSON : Math.min(NEW_PER_LESSON, Math.max(0, s.settings.newPerDay - learnedToday(s.days, day)));
+  const pool = deck ? (DECK_BY_ID[deck]?.words ?? []) : level ? wordsOfLevel(level) : wordsForLevel(s.settings.level);
+  const allowance = newAllowance(dueAll.length, s.settings.newPerDay, learnedToday(s.days, day), !!deck || !!level);
   const fresh = forcePractice ? [] : pool.filter((w) => !s.cards[w.id]).slice(0, allowance);
 
   const tracks: Record<string, Track> = {};
   let practice = false;
-  let reviewWords: { w: Word; lv: 1 | 2 | 3 }[] = reviews.map((id) => {
+  let reviewWords: { w: Word; lv: 1 | 2 | 3; leech: boolean }[] = reviews.map((id) => {
     const c = s.cards[id];
-    return { w: WORD_BY_ID[id], lv: strength(c.ivl, c.lapses) };
+    return { w: WORD_BY_ID[id], lv: adaptLevel(strength(c), acc), leech: isLeech(c) };
   });
 
   if (forcePractice || (!fresh.length && !reviewWords.length)) {
@@ -59,16 +75,19 @@ function buildPlan(deck: string | null, forcePractice = false): Plan {
       .slice(0, 40);
     reviewWords = seededShuffle(learned, String(Date.now()))
       .slice(0, 10)
-      .map(([id, c]) => ({ w: WORD_BY_ID[id], lv: strength(c.ivl, c.lapses) }));
+      .map(([id, c]) => ({ w: WORD_BY_ID[id], lv: adaptLevel(strength(c), acc), leech: false }));
   }
 
-  const reviewSteps = reviewWords.map(({ w, lv }) => {
-    tracks[w.id] = { mistakes: 0, pending: 1, isNew: false };
-    return step(exerciseFor(w, lv), w);
+  // A leech (forgotten again and again) is taught again right before it is tested,
+  // so each review is a group of steps that stays together when the lesson is shuffled.
+  const reviewGroups: Step[][] = reviewWords.map(({ w, lv, leech }) => {
+    tracks[w.id] = { mistakes: 0, pending: leech ? 2 : 1, isNew: false };
+    const test = step(exerciseFor(w, lv), w);
+    return leech ? [step({ kind: "intro", w }, w), test] : [test];
   });
 
   const steps: Step[] = [];
-  const seconds: Step[] = [];
+  const seconds: Step[][] = [];
   let r = 0;
   for (let i = 0; i < fresh.length; i += 2) {
     const pair = fresh.slice(i, i + 2);
@@ -76,23 +95,23 @@ function buildPlan(deck: string | null, forcePractice = false): Plan {
     for (const w of pair) {
       const m = make(w, "meaning") ?? make(w, "recall");
       if (m) steps.push(step(m, w));
-      const second = exerciseFor(w, 1, "meaning");
-      seconds.push(step(second, w));
+      const second = exerciseFor(w, adaptLevel(1, acc), "meaning");
+      seconds.push([step(second, w)]);
       tracks[w.id] = { mistakes: 0, pending: (m ? 2 : 1) + 1, isNew: true };
     }
-    for (let k = 0; k < 2 && r < reviewSteps.length; k++) steps.push(reviewSteps[r++]);
+    for (let k = 0; k < 2 && r < reviewGroups.length; k++) steps.push(...reviewGroups[r++]);
   }
-  // The rest of the reviews, mixed with each new word's second exercise.
-  const tail = seededShuffle([...reviewSteps.slice(r), ...seconds], String(Date.now()));
-  steps.push(...tail);
+  // The rest of the reviews, mixed with each new word's second exercise (interleaving).
+  const tail = seededShuffle([...reviewGroups.slice(r), ...seconds], String(Date.now()));
+  steps.push(...tail.flat());
   return { steps, tracks, practice, newCount: fresh.length, reviewCount: reviewWords.length };
 }
 
-export function Lesson({ deck }: { deck: string | null }) {
+export function Lesson({ deck, level = null }: { deck: string | null; level?: Level | null }) {
   const hydrated = useHydrated();
   const dailyXp = useStore((s) => s.settings.dailyXp);
   const xpNow = useStore((s) => s.days[today()]?.xp ?? 0);
-  const [plan, setPlan] = useState<Plan | null>(() => (typeof window === "undefined" ? null : buildPlan(deck)));
+  const [plan, setPlan] = useState<Plan | null>(() => (typeof window === "undefined" ? null : buildPlan(deck, level)));
   const [pos, setPos] = useState(0);
   const [answered, setAnswered] = useState<Answered>(null);
   const [stats, setStats] = useState({ right: 0, wrong: 0, xp: 0, combo: 0, bestCombo: 0 });
@@ -101,12 +120,12 @@ export function Lesson({ deck }: { deck: string | null }) {
 
   const restart = useCallback(
     (practice = false) => {
-      setPlan(buildPlan(deck, practice));
+      setPlan(buildPlan(deck, level, practice));
       setPos(0);
       setAnswered(null);
       setStats({ right: 0, wrong: 0, xp: 0, combo: 0, bestCombo: 0 });
     },
-    [deck],
+    [deck, level],
   );
 
   const onAnswer = useCallback(
@@ -122,11 +141,12 @@ export function Lesson({ deck }: { deck: string | null }) {
         setPos((p) => p + 1);
         return;
       }
+      recordAnswer(verdict.ok);
       if (verdict.ok) {
         sfx.right();
         if (t) {
-          const next = { ...t, pending: t.pending - 1 };
-          if (next.pending === 0 && !plan.practice) gradeLesson(id, next.mistakes);
+          const next = { ...t, pending: t.pending - 1, typo: t.typo || !!verdict.note };
+          if (next.pending === 0 && !plan.practice) gradeLesson(id, next.mistakes, next.typo);
           setTrack(next);
         }
         addXp(XP_RIGHT);
@@ -157,7 +177,7 @@ export function Lesson({ deck }: { deck: string | null }) {
   }, [plan]);
 
   const progress = plan && plan.steps.length ? (pos / plan.steps.length) * 100 : 0;
-  const deckName = deck ? DECK_BY_ID[deck]?.title : null;
+  const deckName = deck ? DECK_BY_ID[deck]?.title : level ? `${level} words` : null;
 
   const summary = useMemo(() => {
     if (!plan || cur) return null;

@@ -187,6 +187,19 @@ export function grammarEx(topic: string, index: number, item: GItem): Ex {
 }
 
 /**
+ * Keep practice in the "desirable difficulty" zone. Research on optimal training difficulty
+ * (Wilson et al., 2019, "The Eighty Five Percent Rule") suggests learning is fastest at roughly
+ * 85 % accuracy: when recent answers are almost all right, exercises get harder (more typing
+ * and sentence building); when many are wrong, they get easier (more recognition).
+ */
+export function adaptLevel(level: 1 | 2 | 3, accuracy: number | null): 1 | 2 | 3 {
+  if (accuracy === null) return level;
+  if (accuracy >= 0.92) return Math.min(3, level + 1) as 1 | 2 | 3;
+  if (accuracy < 0.75) return Math.max(1, level - 1) as 1 | 2 | 3;
+  return level;
+}
+
+/**
  * Pick an exercise that fits how well the word is known.
  * level 0 = brand new, 1 = shaky, 2 = getting there, 3 = well known.
  */

@@ -2,8 +2,8 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { GraduationCap, Keyboard, Layers, Search } from "lucide-react";
-import { cn, today, type Level } from "@/lib/core";
-import { DECKS, WORDS, headword } from "@/lib/data/words";
+import { cn, LEVELS, today, type Level } from "@/lib/core";
+import { DECKS, LEVEL_COUNTS, WORDS, WORD_BY_ID, headword } from "@/lib/data/words";
 import { learnedToday, useHydrated, useStore } from "@/lib/store";
 import { deckStats } from "@/components/Review";
 import { Bar, ButtonLink, Card, PageHead, Pill, Segmented, SpeakButton } from "@/components/ui";
@@ -30,7 +30,7 @@ export default function WordsPage() {
   return (
     <div>
       <PageHead eyebrow="Wortschatz" title="Words">
-        {WORDS.length.toLocaleString("en")} B1–C1 words and phrases: exam topics plus formal German — authorities, law, letters, business, academic language and connectors. Lessons introduce new words and check every answer for you; spaced repetition brings each word back just before you would forget it.
+        {WORDS.length.toLocaleString("en")} words and phrases — at least 1,500 for each of B1, B2 and C1: everyday core vocabulary, exam topics, formal German, idioms and newspaper language. Lessons introduce new words and check every answer for you; spaced repetition (FSRS) brings each word back just before you would forget it.
       </PageHead>
 
       <Card className="mb-10 p-5 sm:p-6">
@@ -67,7 +67,32 @@ export default function WordsPage() {
         </p>
       </Card>
 
+      <section className="mb-10">
+        <h2 className="text-lg font-semibold tracking-tight">Learn by level</h2>
+        <p className="mb-3 text-sm text-muted">Only the words of one level, all topics mixed. Start with your exam level, or go one below to close gaps.</p>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {LEVELS.map((L) => {
+            const learned = hydrated ? Object.keys(cards).filter((id) => WORD_BY_ID[id]?.level === L).length : 0;
+            return (
+              <div key={L} className="rounded-xl border border-line bg-surface p-4 shadow-card">
+                <div className="flex items-baseline justify-between">
+                  <span className="text-2xl font-semibold tracking-tight">{L}</span>
+                  <span className="tabular text-sm text-muted">
+                    {learned.toLocaleString("en")} / {LEVEL_COUNTS[L].toLocaleString("en")}
+                  </span>
+                </div>
+                <Bar value={(learned / LEVEL_COUNTS[L]) * 100} className="mt-3" tone="good" />
+                <ButtonLink href={`/words/learn?level=${L}`} size="sm" className="mt-3 w-full">
+                  <GraduationCap size={15} /> Learn {L} words
+                </ButtonLink>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
       {([
+        { group: "core", title: "Core vocabulary", hint: "The words you need every day and in every text, sorted by level — verbs, adjectives, idioms and newspaper language included." },
         { group: "topic", title: "Exam topics", hint: "Themes that come up in every Goethe module." },
         { group: "formal", title: "Formal German", hint: "Amts- und Schriftsprache: forms, letters, contracts, reports and debate — the register of Schreiben and C1 Lesen." },
       ] as const).map((sec) => (

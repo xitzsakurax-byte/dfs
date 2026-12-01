@@ -9,7 +9,7 @@ import { TOPICS, itemId } from "@/lib/data/grammar";
 import { WORD_BY_ID, headword, wordsForLevel, type Word } from "@/lib/data/words";
 import { check, exerciseFor, grammarEx, make, solution, type Ex, type ExKind } from "@/lib/exercises";
 import { sfx } from "@/lib/sfx";
-import { addXp, getState, markDue, recordGrammar, saveCheck, useHydrated, useStore } from "@/lib/store";
+import { addXp, getState, markDue, recordAnswer, recordGrammar, saveCheck, useHydrated, useStore } from "@/lib/store";
 import { Bar, Button, ButtonLink, Card, PageHead } from "@/components/ui";
 import { ExerciseView, Feedback, type Answered } from "@/components/Exercise";
 
@@ -80,6 +80,7 @@ export default function CheckPage() {
     (given: string) => {
       if (!ex || answered) return;
       const verdict = check(ex, given);
+      recordAnswer(verdict.ok);
       if (verdict.ok) {
         sfx.right();
         setRight((r) => r + 1);
