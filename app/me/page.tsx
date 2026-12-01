@@ -1,11 +1,13 @@
 "use client";
 import { useRef, useState } from "react";
-import { Download, Upload, Volume2 } from "lucide-react";
+import Link from "next/link";
+import { ChevronRight, CloudCheck, Download, LogIn, Upload, Volume2 } from "lucide-react";
 import { LEVELS, pct, today } from "@/lib/core";
 import { TEST_BY_ID } from "@/lib/data/tests";
 import { MODULE_LABEL, type ModuleId } from "@/lib/data/tests/types";
 import { say, useGermanVoices } from "@/lib/speech";
 import { exportJSON, importJSON, resetAll, streak, updateSettings, useHydrated, useStore } from "@/lib/store";
+import { useAuth } from "@/lib/sync";
 import { Button, Card, PageHead, Segmented } from "@/components/ui";
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
@@ -34,6 +36,7 @@ export default function MePage() {
   });
   const [msg, setMsg] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
+  const { user } = useAuth();
 
   function applyTheme(t: "system" | "light" | "dark") {
     setTheme(t);
@@ -73,6 +76,19 @@ export default function MePage() {
     <div className="mx-auto max-w-2xl">
       <PageHead eyebrow="Profil" title="Me" />
 
+      <Link href="/account" className="mb-8 block">
+        <Card className="flex items-center gap-3 p-4 transition-colors hover:bg-surface-2">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-surface-2">
+            {user ? <CloudCheck size={18} className="text-good" /> : <LogIn size={18} className="text-muted" />}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-medium">{user ? "Account & sync" : "Sign in to save your progress"}</span>
+            <span className="block truncate text-xs text-muted">{user ? user.email : "Keep your words safe and use them on every device"}</span>
+          </span>
+          <ChevronRight size={18} className="text-muted" />
+        </Card>
+      </Link>
+
       <h2 className="mb-2 text-sm font-semibold uppercase tracking-[0.12em] text-muted">Goal</h2>
       <Card className="mb-8 divide-y divide-line">
         <Row label="Target exam" hint="Sets daily new words, grammar and tests">
@@ -91,6 +107,17 @@ export default function MePage() {
             value={String(s.settings.newPerDay)}
             onChange={(v) => updateSettings({ newPerDay: Number(v) })}
             options={["5", "10", "15", "20"].map((n) => ({ value: n, label: n }))}
+          />
+        </Row>
+        <Row label="Memory target" hint="How likely you still know a word when it comes back. Higher means more reviews.">
+          <Segmented
+            value={String(s.settings.retention)}
+            onChange={(v) => updateSettings({ retention: Number(v) })}
+            options={[
+              { value: "0.85", label: "85%" },
+              { value: "0.9", label: "90% · best" },
+              { value: "0.95", label: "95%" },
+            ]}
           />
         </Row>
         <Row label="Daily XP goal" hint="Lessons, games and the daily check all earn XP">
@@ -196,7 +223,11 @@ export default function MePage() {
 
       <h2 className="mb-2 text-sm font-semibold uppercase tracking-[0.12em] text-muted">Backup</h2>
       <Card className="mb-8 p-5">
-        <p className="text-sm text-ink-2">Progress is stored only in this browser. Download a backup now and then, especially before switching phones or clearing browser data.</p>
+        <p className="text-sm text-ink-2">
+          {user
+            ? "Your progress is saved in your account, with a daily backup for 30 days. You can still download a copy here."
+            : "Progress is stored only in this browser. Sign in to keep it safe, or download a backup now and then."}
+        </p>
         <div className="mt-4 flex flex-wrap gap-2">
           <Button size="sm" variant="secondary" onClick={download}>
             <Download size={14} /> Download backup
@@ -215,7 +246,7 @@ export default function MePage() {
           variant="ghost"
           className="text-bad"
           onClick={() => {
-            if (confirm("Delete all progress on this device? This cannot be undone.")) resetAll();
+            if (confirm(user ? "Delete all progress, on every device signed in to your account? You can undo this from Account → Backups for 30 days." : "Delete all progress on this device? This cannot be undone.")) resetAll();
           }}
         >
           Reset all progress

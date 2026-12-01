@@ -6,6 +6,17 @@ import { FORMAL_SRC_2 } from "./words-formal-2";
 import { FORMAL_SRC_3 } from "./words-formal-3";
 import { FORMAL_SRC_4 } from "./words-formal-4";
 import { FORMAL_SRC_5 } from "./words-formal-5";
+import { CORE_SRC_1 } from "./words-core-1";
+import { CORE_SRC_2 } from "./words-core-2";
+import { CORE_SRC_3 } from "./words-core-3";
+import { CORE_SRC_4 } from "./words-core-4";
+import { CORE_SRC_5 } from "./words-core-5";
+import { CORE_SRC_6 } from "./words-core-6";
+import { CORE_SRC_7 } from "./words-core-7";
+import { CORE_SRC_8 } from "./words-core-8";
+import { CORE_SRC_9 } from "./words-core-9";
+import { CORE_SRC_10 } from "./words-core-10";
+import { CORE_SRC_11 } from "./words-core-11";
 
 export type Word = {
   id: string;
@@ -22,12 +33,33 @@ export type Deck = {
   de: string;
   blurb: string;
   typing: boolean;
-  group: "topic" | "formal";
+  group: "core" | "topic" | "formal";
   words: Word[];
 };
 
-/** Exam-topic decks first (their card ids must stay stable), then the formal-register decks. */
-const ALL_SRC: DeckSrc[] = [...DECK_SRC, ...FORMAL_SRC_1, ...FORMAL_SRC_2, ...FORMAL_SRC_3, ...FORMAL_SRC_4, ...FORMAL_SRC_5];
+/**
+ * Exam-topic decks first (their card ids must stay stable), then the formal-register decks,
+ * then the core vocabulary. A word already in an earlier deck is skipped in later ones.
+ */
+const ALL_SRC: DeckSrc[] = [
+  ...DECK_SRC,
+  ...FORMAL_SRC_1,
+  ...FORMAL_SRC_2,
+  ...FORMAL_SRC_3,
+  ...FORMAL_SRC_4,
+  ...FORMAL_SRC_5,
+  ...CORE_SRC_1,
+  ...CORE_SRC_2,
+  ...CORE_SRC_3,
+  ...CORE_SRC_4,
+  ...CORE_SRC_5,
+  ...CORE_SRC_6,
+  ...CORE_SRC_7,
+  ...CORE_SRC_8,
+  ...CORE_SRC_9,
+  ...CORE_SRC_10,
+  ...CORE_SRC_11,
+];
 
 // A word that already appears in an earlier deck is skipped, so it is only learned once.
 const seenGlobal = new Set<string>();
@@ -104,6 +136,18 @@ function lev(a: string, b: string): number {
 }
 
 const LEVEL_RANK: Record<Level, number> = { B1: 1, B2: 2, C1: 3 };
+
+/** Only the words of one level, decks interleaved (for "learn the B2 words"). */
+export function wordsOfLevel(level: Level): Word[] {
+  const lists = DECKS.map((d) => d.words.filter((w) => w.level === level));
+  const max = Math.max(0, ...lists.map((l) => l.length));
+  const out: Word[] = [];
+  for (let i = 0; i < max; i++) for (const l of lists) if (l[i]) out.push(l[i]);
+  return out;
+}
+
+export const LEVEL_COUNTS: Record<Level, number> = { B1: 0, B2: 0, C1: 0 };
+for (const w of WORDS) LEVEL_COUNTS[w.level] += 1;
 
 /**
  * Order in which new words are introduced for a target level: everything at or
