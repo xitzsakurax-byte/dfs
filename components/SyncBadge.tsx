@@ -22,7 +22,7 @@ export function SyncBadge({ className }: { className?: string }) {
     return (
       <Link
         href="/account"
-        className={cn("inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm text-muted hover:bg-surface-2 hover:text-ink", className)}
+        className={cn("inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-sm text-muted hover:bg-surface-2 hover:text-ink", className)}
       >
         <LogIn size={16} /> <span>Sign in</span>
       </Link>

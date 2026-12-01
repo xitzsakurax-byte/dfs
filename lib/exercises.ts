@@ -2,8 +2,9 @@
 // Every exercise is built from a word's dictionary line and example sentence, so the
 // whole vocabulary (topic + formal decks) doubles as grammar practice.
 
-import { DECK_BY_ID, WORDS, checkTyped, headword, type Word } from "./data/words";
+import { DECK_BY_ID, PERSONAL_DECK, WORDS, checkTyped, headword, type Word } from "./data/words";
 import type { GItem } from "./data/grammar";
+import { grammarOk } from "./data/grammar";
 import { norm } from "./core";
 import {
   PREP_COMBOS,
@@ -74,7 +75,9 @@ export function display(w: Word): string {
 /** Other words that make good wrong answers: same deck and part of speech first. */
 function distractors(w: Word, n: number, keep: (x: Word) => boolean = () => true): Word[] {
   const pos = posOf(w);
-  const ok = (x: Word) => x.id !== w.id && norm(x.en) !== norm(w.en) && display(x) !== display(w) && keep(x);
+  // Words from the owner's own deck carry Vietnamese meanings: only mix them with each other.
+  const own = w.deck === PERSONAL_DECK;
+  const ok = (x: Word) => x.id !== w.id && norm(x.en) !== norm(w.en) && display(x) !== display(w) && keep(x) && (!own || x.deck === PERSONAL_DECK);
   const deck = DECK_BY_ID[w.deck]?.words ?? [];
   const near = deck.filter((x) => ok(x) && posOf(x) === pos);
   let out = sample(near, n);
@@ -203,7 +206,7 @@ export function adaptLevel(level: 1 | 2 | 3, accuracy: number | null): 1 | 2 | 3
  * Pick an exercise that fits how well the word is known.
  * level 0 = brand new, 1 = shaky, 2 = getting there, 3 = well known.
  */
-export function exerciseFor(w: Word, level: 0 | 1 | 2 | 3, avoid?: ExKind): Ex {
+export function exerciseFor(w: Word, level: 0 | 1 | 2 | 3, avoid?: ExKind, prefer: string[] = []): Ex {
   const plans: ExKind[][] = [
     ["meaning"],
     ["recall", "listen", "article", "meaning", "gap"],
@@ -211,9 +214,11 @@ export function exerciseFor(w: Word, level: 0 | 1 | 2 | 3, avoid?: ExKind): Ex {
     ["type", "gap", "build", "prep", "case", "plural", "recall"],
   ];
   const kinds = shuffle(plans[level]).filter((k) => k !== avoid);
+  // The learner's weakest exercise types come first most of the time (personal plan).
+  const preferred = level > 0 && Math.random() < 0.6 ? kinds.filter((k) => prefer.includes(k)) : [];
   // Grammar-bearing exercises first when the word carries that information.
   const special = kinds.filter((k) => k === "prep" || k === "case");
-  for (const k of [...special, ...kinds]) {
+  for (const k of [...preferred, ...special, ...kinds]) {
     const ex = make(w, k);
     if (ex) return ex;
   }
@@ -238,10 +243,8 @@ export function check(ex: Ex, given: string): Verdict {
     }
     case "build":
       return { ok: norm(given) === norm(ex.answer) };
-    case "grammar": {
-      const ok = [ex.item.a, ...(ex.item.alt ?? [])].map(norm).includes(norm(given));
-      return { ok };
-    }
+    case "grammar":
+      return { ok: grammarOk(ex.item, given, norm) };
     default:
       return { ok: norm(given) === norm(ex.answer) };
   }
@@ -267,6 +270,12 @@ export function solution(ex: Ex): string {
     default:
       return ex.answer;
   }
+}
+
+/** What to remember about an answer for the personal plan (category, item, given, right). */
+export function answerInfo(ex: Ex, given: string): { k: string; w: string; g: string; a: string } {
+  if (ex.kind === "grammar") return { k: `grammar:${ex.topic}`, w: `${ex.topic}#${ex.index}`, g: given, a: ex.item.a };
+  return { k: ex.kind, w: ex.w.id, g: given, a: solution(ex) };
 }
 
 export function wordOf(ex: Ex): Word | null {

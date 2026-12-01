@@ -178,6 +178,7 @@ export async function signOut(scope: "local" | "global", force = false): Promise
     if (error && scope === "global") return fail(error);
     if (error) await supabase().auth.signOut({ scope: "local" });
     engine.clearLocal();
+    (await import("./coach")).clearCoach();
     return ok(scope === "global" ? "Signed out on every device." : "Signed out.");
   } catch (e) {
     return fail(e);
@@ -213,6 +214,7 @@ export async function deleteAccount(email: string, password: string): Promise<Re
     if (error) return fail(error);
     await supabase().auth.signOut({ scope: "local" }).catch(() => {});
     getEngine()?.clearLocal();
+    (await import("./coach")).clearCoach();
     return ok("Your account and its saved progress are deleted.");
   } catch (e) {
     return fail(e);

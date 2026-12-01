@@ -38,7 +38,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             </span>
             <span className="text-[15px] font-semibold tracking-tight">GermanForge</span>
           </Link>
-          <nav className="hidden items-center gap-1 md:flex" aria-label="Main">
+          <nav className="hidden items-center gap-0.5 md:flex" aria-label="Main">
             {NAV.map((n) => (
               <Link
                 key={n.href}
@@ -51,20 +51,23 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 {n.label}
               </Link>
             ))}
-            <Link
-              href="/exams"
-              className={cn(
-                "rounded-md px-3 py-1.5 text-sm transition-colors",
-                active(path, "/exams") ? "bg-surface-2 font-medium text-ink" : "text-muted hover:text-ink",
-              )}
-            >
-              Exam guide
-            </Link>
+            {[
+              { href: "/schreiben", label: "Schreiben" },
+              { href: "/plan", label: "My plan" },
+            ].map((n) => (
+              <Link
+                key={n.href}
+                href={n.href}
+                className={cn("hidden whitespace-nowrap rounded-md px-3 py-1.5 text-sm transition-colors lg:block", active(path, n.href) ? "bg-surface-2 font-medium text-ink" : "text-muted hover:text-ink")}
+              >
+                {n.label}
+              </Link>
+            ))}
             <SyncBadge className="ml-1" />
           </nav>
           <div className="flex items-center gap-1 md:hidden">
-            <Link href="/exams" className="px-2 text-sm text-muted hover:text-ink">
-              Exam guide
+            <Link href="/plan" className="px-2 text-sm text-muted hover:text-ink">
+              My plan
             </Link>
             <SyncBadge />
           </div>
@@ -78,7 +81,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <footer className="hidden border-t border-line md:block">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-6 text-xs text-muted">
           <span>GermanForge · Goethe-Zertifikat B1–C1 · saved on this device, synced when you sign in</span>
-          <span>Original practice material in the official Goethe exam format. Not affiliated with the Goethe-Institut.</span>
+          <span>
+            <Link href="/exams" className="underline">
+              Exam guide
+            </Link>{" "}
+            · Original practice material in the official Goethe exam format. Not affiliated with the Goethe-Institut.
+          </span>
         </div>
       </footer>
 

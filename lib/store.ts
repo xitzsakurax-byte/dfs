@@ -36,6 +36,9 @@ export type CheckResult = { score: number; max: number; best: number; tries: num
 
 export type GrammarStat = { right: number; total: number; wrong: string[]; at: string };
 
+/** One wrong answer: day, category (exercise kind or "grammar:<topic>"), word/item id, what was given, what was right. */
+export type Mistake = { d: string; k: string; w: string; g: string; a: string };
+
 export type State = {
   v: 3;
   settings: Settings;
@@ -48,6 +51,10 @@ export type State = {
   onboarded: boolean;
   /** Last answers in lessons and games, "1" right / "0" wrong, newest last. Drives difficulty. */
   recent: string;
+  /** Last answers per category ("article", "plural", "grammar:wenn-wann", …), "1"/"0", newest last. */
+  perf: Record<string, string>;
+  /** The latest wrong answers, oldest first (the B1 Tutor reads these too). */
+  mistakes: Mistake[];
   /** When settings were last changed (ms). The newer settings win when devices merge. */
   settingsAt: number;
   /** Set on reset or restore (ms). A newer epoch replaces older data instead of merging with it. */
@@ -77,6 +84,8 @@ export const DEFAULT_STATE: State = {
   best: {},
   onboarded: false,
   recent: "",
+  perf: {},
+  mistakes: [],
   settingsAt: 0,
   epoch: 0,
 };
@@ -87,6 +96,8 @@ export const DEFAULT_STATE: State = {
 
 const MAX_KEYS = 20000;
 const RECENT_LEN = 40;
+const PERF_LEN = 30;
+const MISTAKES_LEN = 150;
 
 type Obj = Record<string, unknown>;
 const isObj = (x: unknown): x is Obj => !!x && typeof x === "object" && !Array.isArray(x);
@@ -152,6 +163,11 @@ function normAttempt(x: unknown): Attempt | null {
   return a;
 }
 
+function normMistake(x: unknown): Mistake | null {
+  if (!isObj(x) || !isDay(x.d) || typeof x.k !== "string") return null;
+  return { d: x.d, k: x.k.slice(0, 60), w: str(x.w, "", 120), g: str(x.g, "", 200), a: str(x.a, "", 200) };
+}
+
 /** Turn anything (old versions, damaged data, server copies) into a valid State. */
 export function normalize(raw: unknown): State {
   const p = isObj(raw) ? raw : {};
@@ -181,6 +197,8 @@ export function normalize(raw: unknown): State {
     best: mapValues(p.best, (b) => (typeof b === "number" && Number.isFinite(b) ? Math.max(0, Math.round(b)) : null)),
     onboarded: p.onboarded === true,
     recent: typeof p.recent === "string" ? p.recent.replace(/[^01]/g, "").slice(-RECENT_LEN) : "",
+    perf: mapValues(p.perf, (v) => (typeof v === "string" ? v.replace(/[^01]/g, "").slice(-PERF_LEN) : null)),
+    mistakes: Array.isArray(p.mistakes) ? p.mistakes.map(normMistake).filter((m): m is Mistake => m !== null).slice(-MISTAKES_LEN) : [],
     settingsAt: int(p.settingsAt, 0, 0, 1e14),
     epoch: int(p.epoch, 0, 0, 1e14),
   };
@@ -345,9 +363,23 @@ export function markDue(id: string) {
   });
 }
 
-/** Remember whether an answer was right; the last 40 answers set the difficulty. */
-export function recordAnswer(ok: boolean) {
-  setState((s) => ({ ...s, recent: (s.recent + (ok ? "1" : "0")).slice(-RECENT_LEN) }));
+export type AnswerInfo = { k: string; w?: string; g?: string; a?: string };
+
+/**
+ * Remember an answer. The last 40 set the difficulty; per-category results and the list of
+ * mistakes feed the personal plan (lib/coach.ts) and the B1 Tutor.
+ */
+export function recordAnswer(ok: boolean, info?: AnswerInfo) {
+  setState((s) => {
+    const next: State = { ...s, recent: (s.recent + (ok ? "1" : "0")).slice(-RECENT_LEN) };
+    if (!info) return next;
+    next.perf = { ...s.perf, [info.k]: ((s.perf[info.k] ?? "") + (ok ? "1" : "0")).slice(-PERF_LEN) };
+    if (!ok) {
+      const m: Mistake = { d: today(), k: info.k.slice(0, 60), w: (info.w ?? "").slice(0, 120), g: (info.g ?? "").slice(0, 200), a: (info.a ?? "").slice(0, 200) };
+      next.mistakes = [...s.mistakes, m].slice(-MISTAKES_LEN);
+    }
+    return next;
+  });
 }
 
 export function addXp(n: number) {
@@ -446,7 +478,22 @@ export function merge(a: State, b: State): State {
     best: mergeRecords(a.best, b.best, Math.max),
     onboarded: a.onboarded || b.onboarded,
     recent: a.recent.length >= b.recent.length ? a.recent : b.recent,
+    perf: mergeRecords(a.perf, b.perf, (x, y) => (x.length >= y.length ? x : y)),
+    mistakes: mergeMistakes(a.mistakes, b.mistakes),
   };
+}
+
+function mergeMistakes(a: Mistake[], b: Mistake[]): Mistake[] {
+  const seen = new Set<string>();
+  const out: Mistake[] = [];
+  for (const m of [...a, ...b]) {
+    const k = `${m.d}|${m.k}|${m.w}|${m.g}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(m);
+  }
+  const key = (m: Mistake) => `${m.d}|${m.k}|${m.w}|${m.g}`;
+  return out.sort((x, y) => key(x).localeCompare(key(y))).slice(-MISTAKES_LEN);
 }
 
 /** Stable comparison of two documents (key order does not matter). */
