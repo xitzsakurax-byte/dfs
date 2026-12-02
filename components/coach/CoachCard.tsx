@@ -1,10 +1,12 @@
 "use client";
-// Today's personal plan: the B1 Pathway day from the B1 Tutor, plus what to do on the
-// website to support it. Shown on Today and on /plan.
+// Today's personal plan: the pathway day from the B1 Tutor (tick its tasks here; the Mac
+// writes them into the widget), plus what to do on the website to support it. Shown on
+// Today and on /plan.
 import Link from "next/link";
-import { ArrowRight, BookOpenText, CalendarCheck, Coffee, Gamepad2, Layers, PenLine, Route, TriangleAlert } from "lucide-react";
+import { useState } from "react";
+import { ArrowRight, BookOpenText, CalendarCheck, Check, Coffee, Gamepad2, Layers, Loader2, PenLine, Route, TriangleAlert } from "lucide-react";
 import { cn, today } from "@/lib/core";
-import { examGaps, pathStatus, PASS, recommendations, skillOf, type CoachDoc, type Rec } from "@/lib/coach";
+import { examGaps, pathMap, pathStatus, PASS, recommendations, SKILL_LABEL, skillOf, tickTask, useCoach, type CoachDoc, type PlanTask, type Rec } from "@/lib/coach";
 import { updateSettings, type State } from "@/lib/store";
 
 const REC_ICON = { grammar: BookOpenText, words: Layers, play: Gamepad2, write: PenLine, check: CalendarCheck } as const;
@@ -40,16 +42,73 @@ export function RecList({ recs }: { recs: Rec[] }) {
   );
 }
 
+/** One pathway task as a tick box. The tick is saved to the account and reaches the Mac. */
+export function TaskTick({ task, done, busy, readOnly, prefix }: { task: PlanTask; done: boolean; busy: boolean; readOnly?: boolean; prefix?: string }) {
+  const box = (
+    <span
+      aria-hidden
+      className={cn(
+        "mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center rounded-[5px] border transition-colors",
+        done ? "border-good bg-good text-white dark:text-bg" : "border-line-strong bg-surface",
+        readOnly && !done && "border-dashed",
+      )}
+    >
+      {busy ? <Loader2 size={12} className="animate-spin" /> : done ? <Check size={13} strokeWidth={3} /> : null}
+    </span>
+  );
+  const text = (
+    <span className={cn("min-w-0", done && "text-muted line-through")}>
+      {prefix && <span className="tabular text-muted">{prefix} · </span>}
+      {task.title}
+      {task.detail && <span className="text-muted"> · {task.detail}</span>}
+    </span>
+  );
+  if (readOnly) return <li className="flex items-start gap-2.5 px-1.5 py-1.5 text-sm">{box}{text}</li>;
+  return (
+    <li>
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={done}
+        aria-busy={busy || undefined}
+        disabled={busy}
+        onClick={() => void tickTask(task.id, !done)}
+        className="flex w-full items-start gap-2.5 rounded-md px-1.5 py-1.5 text-left text-sm transition-colors hover:bg-surface disabled:cursor-progress"
+      >
+        {box}
+        {text}
+      </button>
+    </li>
+  );
+}
+
+/** The last failed tick, shown under the list that holds that task. */
+export function TickError({ ids }: { ids: string[] }) {
+  const { tickError, tickErrorFor } = useCoach();
+  if (!tickError || !tickErrorFor || !ids.includes(tickErrorFor)) return null;
+  return (
+    <p role="alert" className="mt-2 flex items-center gap-1.5 text-sm text-bad">
+      <TriangleAlert size={14} className="shrink-0" /> {tickError}
+    </p>
+  );
+}
+
+const DEBTS_SHOWN = 4;
+
 export function PathLine({ doc }: { doc: CoachDoc }) {
+  const coach = useCoach();
+  const [allDebts, setAllDebts] = useState(false);
   const day = today();
   const p = pathStatus(doc, day);
   const focus = p.focus;
+  const level = (focus && pathMap(doc, day).find((m) => m.day === focus.day)?.level) || "B1";
+  const debts = allDebts ? p.debts : p.debts.slice(0, DEBTS_SHOWN);
   return (
     <div>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div className="flex items-center gap-2 text-sm font-medium">
           <Route size={16} className="text-accent" />
-          B1 Pathway ·{" "}
+          {level} pathway ·{" "}
           {!p.started ? "starts soon" : p.finished ? "finished" : p.isRest ? `rest day — next: day ${focus?.day}` : `day ${p.dayNo} of ${doc.plan.days.length}`}
         </div>
         <span className="tabular text-xs text-muted">
@@ -57,34 +116,39 @@ export function PathLine({ doc }: { doc: CoachDoc }) {
         </span>
       </div>
       <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
-        <div className="h-full rounded-full bg-accent" style={{ width: `${(p.doneCount / Math.max(1, p.total)) * 100}%` }} />
+        <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${(p.doneCount / Math.max(1, p.total)) * 100}%` }} />
       </div>
       {focus && (
-        <div className="mt-3 rounded-lg bg-surface-2 p-3">
-          <div className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-muted">
+        <div className="mt-3 rounded-lg bg-surface-2 p-2.5 sm:p-3">
+          <div className="flex items-center gap-1.5 px-1.5 text-xs font-medium uppercase tracking-wider text-muted">
             {p.isRest && <Coffee size={13} />}
             {p.focusIsToday ? "Today in the B1 Tutor" : "Next in the B1 Tutor"} · {focus.theme}
           </div>
-          <ul className="mt-1.5 space-y-1 text-sm">
+          <ul className="mt-1">
             {focus.tasks.map((t) => (
-              <li key={t.id} className={cn("flex gap-2", !!doc.state.done[t.id] && "text-muted line-through")}>
-                <span>{doc.state.done[t.id] ? "✓" : "○"}</span>
-                <span>
-                  {t.title} <span className="text-muted">· {t.detail}</span>
-                </span>
-              </li>
+              <TaskTick key={t.id} task={t} done={!!doc.state.done[t.id]} busy={coach.saving.includes(t.id)} />
             ))}
           </ul>
         </div>
       )}
       {p.debts.length > 0 && (
-        <div className="mt-2 flex items-start gap-2 rounded-lg bg-bad-soft p-3 text-sm text-bad">
-          <TriangleAlert size={15} className="mt-0.5 shrink-0" />
-          <span>
-            Still open: {p.debts.map((d) => d.task.title).join(" · ")} — do these first in the B1 Tutor.
-          </span>
+        <div className="mt-2 rounded-lg bg-bad-soft p-2.5 sm:p-3">
+          <div className="flex items-center gap-1.5 px-1.5 text-xs font-medium uppercase tracking-wider text-bad">
+            <TriangleAlert size={13} /> Still open · do these first ({p.debts.length})
+          </div>
+          <ul className="mt-1">
+            {debts.map((d) => (
+              <TaskTick key={d.task.id} task={d.task} prefix={`Day ${d.day}`} done={!!doc.state.done[d.task.id]} busy={coach.saving.includes(d.task.id)} />
+            ))}
+          </ul>
+          {p.debts.length > DEBTS_SHOWN && (
+            <button type="button" onClick={() => setAllDebts(!allDebts)} className="mt-1 px-1.5 text-sm text-bad underline underline-offset-2">
+              {allDebts ? "Show fewer" : `Show all ${p.debts.length}`}
+            </button>
+          )}
         </div>
       )}
+      <TickError ids={[...(focus?.tasks.map((t) => t.id) ?? []), ...debts.map((d) => d.task.id)]} />
     </div>
   );
 }
@@ -135,5 +199,5 @@ export function CoachCard({ doc, state }: { doc: CoachDoc | null; state: State }
 function skillLabel(doc: CoachDoc): string {
   const p = pathStatus(doc, today());
   if (!p.focus) return "your pathway";
-  return { lesen: "Lesen", hoeren: "Hören", schreiben: "Schreiben", review: "review", final: "your review" }[skillOf(p.focus.theme)];
+  return SKILL_LABEL[skillOf(p.focus.theme)];
 }

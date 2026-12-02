@@ -3,7 +3,21 @@
 // owner's real files.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { focusTopics, normalizeCoach, pathStatus, personalWords, recommendations, registerPersonalDeck, skillOf, topicForLog, MY_DECK } from "@/lib/coach";
+import {
+  focusTopics,
+  levelOf,
+  normalizeCoach,
+  pathMap,
+  pathStatus,
+  personalWords,
+  recommendations,
+  registerPersonalDeck,
+  skillOf,
+  syncInfo,
+  timeAgo,
+  topicForLog,
+  MY_DECK,
+} from "@/lib/coach";
 import { DECK_BY_ID, WORDS, WORD_BY_ID } from "@/lib/data/words";
 import { FEHLER_TOPICS } from "@/lib/data/fehler";
 import { TOPIC_BY_ID, grammarOk } from "@/lib/data/grammar";
@@ -76,6 +90,97 @@ test("theme → skill", () => {
   assert.equal(skillOf("MT10 · Schreiben · MOCK FINAL"), "schreiben");
   assert.equal(skillOf("Ôn tập #2"), "review");
   assert.equal(skillOf("Tổng kết → B2"), "final");
+  // The long pathway's themes.
+  assert.equal(skillOf("Bù & ôn"), "review");
+  assert.equal(skillOf("B2 · Bù & ôn"), "review");
+  assert.equal(skillOf("Ôn sổ lỗi toàn tập"), "review");
+  assert.equal(skillOf("Thi thử B1 · Lesen + Hören"), "mock");
+  assert.equal(skillOf("Thi thử C1 · Schreiben"), "mock");
+  assert.equal(skillOf("Chữa thi thử + vá điểm yếu"), "review");
+  assert.equal(skillOf("Chữa thi thử C1"), "review");
+  assert.equal(skillOf("NGÀY THI B1"), "exam");
+  assert.equal(skillOf("Nghỉ nhẹ trước thi"), "rest");
+  assert.equal(skillOf("Sau thi B1 · nghỉ"), "rest");
+  assert.equal(skillOf("B2 · Lesen"), "lesen");
+  assert.equal(skillOf("C1 · Hören"), "hoeren");
+  assert.equal(skillOf("MT2 · Sprechen + ôn"), "sprechen");
+  assert.equal(skillOf("Sprechen C1"), "sprechen");
+  assert.equal(skillOf("Vá Schreiben"), "schreiben");
+  assert.equal(skillOf("Chốt lịch thi & tài liệu"), "other");
+});
+
+test("theme → level: a theme without a level keeps the previous one", () => {
+  assert.equal(levelOf("MT1 · Lesen"), "B1");
+  assert.equal(levelOf("B2 · Hören", "B1"), "B2");
+  assert.equal(levelOf("Bù & ôn", "B2"), "B2");
+  assert.equal(levelOf("Sprechen C1", "B2"), "C1");
+  assert.equal(levelOf("Thi thử C1 · Lesen + Hören"), "C1");
+  assert.equal(levelOf("NGÀY THI B1", "B2"), "B1");
+});
+
+test("pathway map: dates skip rest days, every day gets a state", () => {
+  // 03-01 rest, day 1 = 03-02, day 2 = 03-03, 03-04 rest, day 3 = 03-05, day 4 = 03-06, 03-07 rest,
+  // day 5 = 03-08, day 6 = 03-09.
+  const m = pathMap(doc, "2030-03-08");
+  assert.deepEqual(m.map((x) => x.date), ["2030-03-02", "2030-03-03", "2030-03-05", "2030-03-06", "2030-03-08", "2030-03-09"]);
+  assert.deepEqual(m.map((x) => x.state), ["done", "done", "debt", "debt", "today", "future"]);
+  assert.deepEqual([m[4].done, m[4].total], [0, 2]);
+  assert.equal(m[2].skill, "hoeren");
+  // On a rest day the next study day is "next", not "today".
+  assert.equal(pathMap(doc, "2030-03-07")[4].state, "next");
+  // Before the start nothing is a debt yet.
+  assert.ok(pathMap(doc, "2030-02-01").every((x) => x.state !== "debt" && x.state !== "today"));
+
+  const long = normalizeCoach({
+    plan: {
+      start: "2030-05-01",
+      days: [
+        day(1, "MT1 · Lesen", ["b1"]),
+        day(2, "Thi thử B1 · Lesen + Hören", ["b2"]),
+        day(3, "NGÀY THI B1", ["b3"]),
+        day(4, "Bắc cầu sang B2", ["b4"]),
+        day(5, "Bù & ôn", ["b5"]),
+        day(6, "C1 · Schreiben", ["b6"]),
+        day(7, "NGÀY THI C1", ["b7"]),
+      ],
+    },
+    state: { done: {}, rest: [] },
+  })!;
+  const lm = pathMap(long, "2030-05-01");
+  assert.deepEqual(lm.map((x) => x.level), ["B1", "B1", "B1", "B2", "B2", "C1", "C1"]);
+  assert.deepEqual(lm.map((x) => x.skill), ["lesen", "mock", "exam", "other", "review", "schreiben", "exam"]);
+  assert.equal(lm[6].date, "2030-05-07");
+});
+
+test("normalizeCoach keeps the next-session note and the timestamps", () => {
+  const d = normalizeCoach({ ...RAW, next: "**Lesen** Teil 3, then the *vocab* quiz", pushed_at: "2030-03-08T10:00:00Z", updated_at: "2030-03-08T10:05:00Z" })!;
+  assert.equal(d.next, "Lesen Teil 3, then the vocab quiz");
+  assert.equal(d.pushedAt, "2030-03-08T10:00:00Z");
+  assert.equal(d.updatedAt, "2030-03-08T10:05:00Z");
+  assert.equal(doc.next, "");
+  // Long pathways are kept whole.
+  const many = normalizeCoach({ plan: { start: "2030-01-01", days: Array.from({ length: 160 }, (_, i) => day(i + 1, "B2 · Lesen", [`m${i}`])) } })!;
+  assert.equal(many.plan.days.length, 160);
+});
+
+test("sync line: how fresh the Mac is, and ticks still waiting for it", () => {
+  const now = Date.parse("2030-03-08T12:00:00Z");
+  assert.equal(timeAgo(now - 10_000, now), "just now");
+  assert.equal(timeAgo(now - 4 * 60_000, now), "4 min ago");
+  assert.equal(timeAgo(now - 3 * 3600_000, now), "3 h ago");
+  assert.equal(timeAgo(now - 3 * 86400_000, now), "3 days ago");
+  const d = { ...doc, pushedAt: "2030-03-08T09:00:00Z" };
+  const fresh = syncInfo(d, { agentSeen: "2030-03-08T11:58:00Z", pending: 1, checkedAt: now }, now);
+  assert.equal(fresh.mac, "Mac checked in 2 min ago");
+  assert.equal(fresh.asleep, false);
+  assert.equal(fresh.files, "tutor files sent 3 h ago");
+  assert.match(fresh.waiting ?? "", /^1 tick waiting for the Mac \(.*2 min on the charger, 10 on battery\)$/);
+  const asleep = syncInfo(d, { agentSeen: "2030-03-08T10:00:00Z", pending: 2, checkedAt: now }, now);
+  assert.equal(asleep.asleep, true);
+  assert.match(asleep.mac ?? "", /asleep or offline/);
+  assert.match(asleep.waiting ?? "", /^2 ticks .*when it wakes/);
+  const none = syncInfo(doc, null, now);
+  assert.deepEqual([none.mac, none.files, none.waiting], [null, null, null]);
 });
 
 test("personal words: case notes converted, existing words reused, Vietnamese meanings kept", () => {
@@ -119,6 +224,32 @@ test("recommendations follow the pathway day and always cover the Schreiben gap"
   // Without tutor data the plan still uses the website's own mistakes.
   const weak = normalize({ ...DEFAULT_STATE, perf: { article: "0101000110" } });
   assert.ok(recommendations(null, weak, "2030-03-08").some((r) => r.href === "/play/artikel"));
+});
+
+test("recommendations for Sprechen, mock, exam and rest days", () => {
+  const st: State = normalize({ ...DEFAULT_STATE });
+  const plan = (theme: string) => normalizeCoach({ ...RAW, plan: { start: "2030-06-01", days: [day(1, theme, ["s1"])] }, state: { done: {}, rest: [] } })!;
+  const at = "2030-06-01";
+  assert.ok(recommendations(plan("MT3 · Sprechen + ôn"), st, at).some((r) => r.href === "/tests/goethe-b1-1/sprechen"));
+  assert.ok(recommendations(plan("B2 · Sprechen"), st, at).some((r) => r.href === "/tests/goethe-b2-1/sprechen"));
+  assert.ok(recommendations(plan("Sprechen C1"), st, at).some((r) => r.href === "/tests/goethe-c1-1/sprechen"));
+  const mock = recommendations(plan("Thi thử B1 · Schreiben + Sprechen"), st, at);
+  assert.equal(mock[0].href, "/check");
+  assert.match(mock[0].why, /Mock exam day/);
+  const exam = recommendations(plan("NGÀY THI B1"), st, at);
+  assert.equal(exam[0].href, "/check");
+  assert.match(exam[0].why, /Exam day/);
+  // A light day: your own words, no daily check.
+  const restDoc = plan("Nghỉ nhẹ trước thi");
+  registerPersonalDeck(restDoc);
+  try {
+    const rest = recommendations(restDoc, st, at);
+    assert.equal(rest[0].key, "mywords-review");
+    assert.match(rest[0].why, /light day/);
+    assert.ok(!rest.some((r) => r.key === "check"));
+  } finally {
+    registerPersonalDeck(null);
+  }
 });
 
 test("Lesen error log lines map to drills", () => {
