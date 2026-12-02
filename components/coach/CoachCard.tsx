@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ArrowRight, BookOpenText, CalendarCheck, Check, Coffee, Gamepad2, Layers, Loader2, PenLine, Route, TriangleAlert } from "lucide-react";
 import { cn, today } from "@/lib/core";
-import { examGaps, pathMap, pathStatus, PASS, recommendations, SKILL_LABEL, skillOf, tickTask, useCoach, type CoachDoc, type PlanTask, type Rec } from "@/lib/coach";
+import { examGaps, keptDebts, pathMap, pathStatus, PASS, recommendations, SKILL_LABEL, skillOf, tickTask, useCoach, type CoachDoc, type PlanTask, type Rec } from "@/lib/coach";
 import { updateSettings, type State } from "@/lib/store";
 
 const REC_ICON = { grammar: BookOpenText, words: Layers, play: Gamepad2, write: PenLine, check: CalendarCheck } as const;
@@ -43,7 +43,21 @@ export function RecList({ recs }: { recs: Rec[] }) {
 }
 
 /** One pathway task as a tick box. The tick is saved to the account and reaches the Mac. */
-export function TaskTick({ task, done, busy, readOnly, prefix }: { task: PlanTask; done: boolean; busy: boolean; readOnly?: boolean; prefix?: string }) {
+export function TaskTick({
+  task,
+  done,
+  busy,
+  readOnly,
+  prefix,
+  onTick,
+}: {
+  task: PlanTask;
+  done: boolean;
+  busy: boolean;
+  readOnly?: boolean;
+  prefix?: string;
+  onTick?: (id: string) => void;
+}) {
   const box = (
     <span
       aria-hidden
@@ -72,7 +86,10 @@ export function TaskTick({ task, done, busy, readOnly, prefix }: { task: PlanTas
         aria-checked={done}
         aria-busy={busy || undefined}
         disabled={busy}
-        onClick={() => void tickTask(task.id, !done)}
+        onClick={() => {
+          onTick?.(task.id);
+          void tickTask(task.id, !done);
+        }}
         className="flex w-full items-start gap-2.5 rounded-md px-1.5 py-1.5 text-left text-sm transition-colors hover:bg-surface disabled:cursor-progress"
       >
         {box}
@@ -98,11 +115,15 @@ const DEBTS_SHOWN = 4;
 export function PathLine({ doc }: { doc: CoachDoc }) {
   const coach = useCoach();
   const [allDebts, setAllDebts] = useState(false);
+  // Debts ticked here stay in the list (struck through) so a wrong tap can be undone in place.
+  const [kept, setKept] = useState<string[]>([]);
   const day = today();
   const p = pathStatus(doc, day);
   const focus = p.focus;
   const level = (focus && pathMap(doc, day).find((m) => m.day === focus.day)?.level) || "B1";
-  const debts = allDebts ? p.debts : p.debts.slice(0, DEBTS_SHOWN);
+  const rows = keptDebts(doc, p.debts, kept);
+  const debts = allDebts ? rows : rows.slice(0, DEBTS_SHOWN);
+  const keep = (id: string) => setKept((k) => (k.includes(id) ? k : [...k, id]));
   return (
     <div>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -131,19 +152,27 @@ export function PathLine({ doc }: { doc: CoachDoc }) {
           </ul>
         </div>
       )}
-      {p.debts.length > 0 && (
-        <div className="mt-2 rounded-lg bg-bad-soft p-2.5 sm:p-3">
-          <div className="flex items-center gap-1.5 px-1.5 text-xs font-medium uppercase tracking-wider text-bad">
-            <TriangleAlert size={13} /> Still open · do these first ({p.debts.length})
+      {rows.length > 0 && (
+        <div className={cn("mt-2 rounded-lg p-2.5 sm:p-3", p.debts.length ? "bg-bad-soft" : "bg-good-soft")}>
+          <div className={cn("flex items-center gap-1.5 px-1.5 text-xs font-medium uppercase tracking-wider", p.debts.length ? "text-bad" : "text-good")}>
+            {p.debts.length ? (
+              <>
+                <TriangleAlert size={13} /> Still open · do these first ({p.debts.length})
+              </>
+            ) : (
+              <>
+                <Check size={13} strokeWidth={3} /> All caught up
+              </>
+            )}
           </div>
           <ul className="mt-1">
             {debts.map((d) => (
-              <TaskTick key={d.task.id} task={d.task} prefix={`Day ${d.day}`} done={!!doc.state.done[d.task.id]} busy={coach.saving.includes(d.task.id)} />
+              <TaskTick key={d.task.id} task={d.task} prefix={`Day ${d.day}`} done={!!doc.state.done[d.task.id]} busy={coach.saving.includes(d.task.id)} onTick={keep} />
             ))}
           </ul>
-          {p.debts.length > DEBTS_SHOWN && (
-            <button type="button" onClick={() => setAllDebts(!allDebts)} className="mt-1 px-1.5 text-sm text-bad underline underline-offset-2">
-              {allDebts ? "Show fewer" : `Show all ${p.debts.length}`}
+          {rows.length > DEBTS_SHOWN && (
+            <button type="button" onClick={() => setAllDebts(!allDebts)} className={cn("mt-1 px-1.5 text-sm underline underline-offset-2", p.debts.length ? "text-bad" : "text-good")}>
+              {allDebts ? "Show fewer" : `Show all ${rows.length}`}
             </button>
           )}
         </div>
