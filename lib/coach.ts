@@ -194,6 +194,19 @@ export function pathStatus(doc: CoachDoc, day: string): PathStatus {
   return { started: true, isRest, finished: n > last && debts.length === 0, dayNo: n, focus, focusIsToday: !isRest && n <= last, debts, doneCount, total };
 }
 
+/**
+ * The open debts plus the earlier tasks ticked in this view (`kept`), in plan order, so a task
+ * stays where it was ticked and a wrong tap can be undone in place.
+ */
+export function keptDebts(doc: CoachDoc, debts: PathStatus["debts"], kept: string[]): PathStatus["debts"] {
+  const open = new Set(debts.map((d) => d.task.id));
+  const extra = new Set(kept.filter((id) => !open.has(id) && doc.state.done[id]));
+  if (!extra.size) return debts;
+  const out: PathStatus["debts"] = [];
+  for (const d of doc.plan.days) for (const t of d.tasks) if (open.has(t.id) || extra.has(t.id)) out.push({ day: d.day, task: t });
+  return out;
+}
+
 export type MapDay = {
   day: number;
   theme: string;

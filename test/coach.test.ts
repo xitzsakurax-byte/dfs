@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   focusTopics,
+  keptDebts,
   levelOf,
   normalizeCoach,
   pathMap,
@@ -82,6 +83,17 @@ test("pathway: rest days push the schedule, unfinished earlier tasks become debt
 
   const before = pathStatus(doc, "2030-02-01");
   assert.equal(before.started, false);
+});
+
+test("a debt ticked in view stays listed until the view is left", () => {
+  const st = pathStatus(doc, "2030-03-08");
+  assert.deepEqual(keptDebts(doc, st.debts, []).map((d) => d.task.id), ["a3", "a4"]);
+  const ticked = { ...doc, state: { ...doc.state, done: { ...doc.state.done, a3: 9 } } };
+  const after = pathStatus(ticked, "2030-03-08");
+  assert.deepEqual(after.debts.map((d) => d.task.id), ["a4"]);
+  assert.deepEqual(keptDebts(ticked, after.debts, ["a3"]).map((d) => [d.day, d.task.id]), [[3, "a3"], [4, "a4"]]);
+  // Unticked again, it is simply a debt; ids that are neither open nor done are ignored.
+  assert.deepEqual(keptDebts(doc, st.debts, ["a3", "zz"]).map((d) => d.task.id), ["a3", "a4"]);
 });
 
 test("theme → skill", () => {
