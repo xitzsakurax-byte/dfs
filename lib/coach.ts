@@ -1,7 +1,8 @@
 "use client";
 // The personal coach. It joins two sources:
-//  1. the B1 Tutor on the owner's computer (Claude Code project): the 36-day pathway, the error
-//     log, the Schreiben error groups and vocab.md — pushed to Supabase (gf_coach, owner-only);
+//  1. the B1 Tutor on the owner's computer (Claude Code project): the pathway (B1 → B2 → C1), the
+//     error log, the Schreiben error groups, vocab.md and the session log — pushed to Supabase
+//     (gf_coach, owner-only) by a background job on the Mac whenever a tutor file changes;
 //  2. what this website sees: every answer per category and every mistake (lib/store.ts).
 // From both it computes today's pathway task, the error groups to drill first, and a short
 // list of things to do now. Everything recomputes after every lesson, game, check or drill.
@@ -27,8 +28,13 @@ export type CoachDoc = {
   errors: { log: ErrLog[]; groups: ErrGroup[]; minor: string[] };
   vocab: VocabRow[];
   progress: { date: string; task: string; result: string; note: string }[];
+  /** The tutor's note on the next session ("Buổi tiếp theo …" in progress.md). */
+  next: string;
   exam: Exam | null;
+  /** When the Mac last sent the tutor files. */
   pushedAt: string;
+  /** Last change of the document (a push or a tick on the website). */
+  updatedAt: string;
 };
 
 export const MY_DECK = PERSONAL_DECK;
@@ -57,7 +63,7 @@ export function normalizeCoach(raw: unknown): CoachDoc | null {
   const plan = isObj(raw.plan) ? raw.plan : {};
   const start = isDay(plan.start) ? plan.start : null;
   if (!start) return null;
-  const days: PlanDay[] = arr(plan.days, 200)
+  const days: PlanDay[] = arr(plan.days, 400)
     .filter(isObj)
     .map((d) => ({
       day: typeof d.day === "number" ? Math.round(d.day) : 0,
@@ -96,22 +102,56 @@ export function normalizeCoach(raw: unknown): CoachDoc | null {
     progress: arr(raw.progress, 1000)
       .filter(isObj)
       .map((r) => ({ date: str(r.date, 20), task: plain(str(r.task)), result: plain(str(r.result)), note: plain(str(r.note, 600)) })),
+    next: plain(str(raw.next, 600)),
     exam,
     pushedAt: str(raw.pushed_at ?? raw.pushedAt, 40),
+    updatedAt: str(raw.updated_at ?? raw.updatedAt, 40),
   };
 }
 
-// ── The 36-day pathway (same rules as the B1 Pathway widget) ─────────
+// ── The pathway (same rules as the B1 Pathway widget) ────────────────
 
-export type Skill = "lesen" | "hoeren" | "schreiben" | "review" | "final";
+export type Skill = "lesen" | "hoeren" | "schreiben" | "sprechen" | "review" | "mock" | "exam" | "rest" | "final" | "other";
 
+/** What a pathway day trains, from its theme ("MT2 · Hören", "Bù & ôn", "Thi thử B1 · …"). */
 export function skillOf(theme: string): Skill {
   const t = theme.toLowerCase();
+  if (/ngày thi|exam day|prüfungstag/.test(t)) return "exam";
+  if (/^chữa/.test(t)) return "review"; // going over a mock exam
+  if (/thi thử|probeprüfung/.test(t)) return "mock";
   if (/tổng kết|summary|→ b2/.test(t)) return "final";
-  if (/ôn tập|review|wiederhol/.test(t)) return "review";
+  if (/^nghỉ|· nghỉ|\brest\b/.test(t)) return "rest";
   if (/schreiben/.test(t)) return "schreiben";
   if (/hören|horen/.test(t)) return "hoeren";
-  return "lesen";
+  if (/sprechen/.test(t)) return "sprechen";
+  if (/lesen/.test(t)) return "lesen";
+  // "MT10 · Schreiben · MOCK FINAL" trains Schreiben; a bare "Mock" day is a mock exam.
+  if (/\bmock\b/.test(t)) return "mock";
+  if (/ôn|bù|review|wiederhol|sổ lỗi/.test(t)) return "review";
+  return "other";
+}
+
+export const SKILL_LABEL: Record<Skill, string> = {
+  lesen: "Lesen",
+  hoeren: "Hören",
+  schreiben: "Schreiben",
+  sprechen: "Sprechen",
+  review: "review",
+  mock: "the mock exam",
+  exam: "exam day",
+  rest: "a light day",
+  final: "your review",
+  other: "your pathway",
+};
+
+export type PathLevel = "B1" | "B2" | "C1";
+
+/** Which exam a pathway day works towards. */
+export function levelOf(theme: string, prev: PathLevel = "B1"): PathLevel {
+  if (/\bC1\b/.test(theme)) return "C1";
+  if (/\bB2\b/.test(theme)) return "B2";
+  if (/\bB1\b/.test(theme)) return "B1";
+  return prev;
 }
 
 export type PathStatus = {
@@ -152,6 +192,44 @@ export function pathStatus(doc: CoachDoc, day: string): PathStatus {
     .filter((d) => d.day <= debtUntil)
     .flatMap((d) => d.tasks.filter((t) => !done[t.id]).map((task) => ({ day: d.day, task })));
   return { started: true, isRest, finished: n > last && debts.length === 0, dayNo: n, focus, focusIsToday: !isRest && n <= last, debts, doneCount, total };
+}
+
+export type MapDay = {
+  day: number;
+  theme: string;
+  level: PathLevel;
+  skill: Skill;
+  /** Calendar date (yyyy-mm-dd). Future dates assume no further rest days. */
+  date: string;
+  done: number;
+  total: number;
+  state: "done" | "debt" | "today" | "next" | "future";
+};
+
+/** Every pathway day with its date and state, for the map on /plan. */
+export function pathMap(doc: CoachDoc, day: string): MapDay[] {
+  const p = pathStatus(doc, day);
+  const rest = new Set(doc.state.rest);
+  const done = doc.state.done;
+  let date = doc.plan.start;
+  let level: PathLevel = "B1";
+  let studyNo = 0;
+  const dateOf = new Map<number, string>();
+  const last = doc.plan.days.length ? doc.plan.days[doc.plan.days.length - 1].day : 0;
+  for (let guard = 0; studyNo < last && guard < 2000; guard++, date = addDays(date, 1)) {
+    if (rest.has(date)) continue;
+    studyNo += 1;
+    dateOf.set(studyNo, date);
+  }
+  return doc.plan.days.map((d) => {
+    level = levelOf(d.theme, level);
+    const n = d.tasks.filter((t) => done[t.id]).length;
+    const total = d.tasks.length;
+    const focus = p.focus?.day === d.day;
+    const state: MapDay["state"] =
+      total > 0 && n === total ? "done" : focus ? (p.focusIsToday ? "today" : "next") : p.started && d.day < (p.focus?.day ?? 0) ? "debt" : "future";
+    return { day: d.day, theme: d.theme, level, skill: skillOf(d.theme), date: dateOf.get(d.day) ?? "", done: n, total, state };
+  });
 }
 
 // ── Error profile ─────────────────────────────────────────────────────
@@ -382,9 +460,16 @@ export function recommendations(doc: CoachDoc | null, state: State, day: string)
   } else if (skill === "hoeren") {
     push({ key: "hoeren", title: "Listening quiz", why: `Today: ${status!.focus!.theme}. Train your ear with your own words first.`, href: "/play/hoeren", minutes: 4, kind: "play", playSource: myWords ? MY_DECK : undefined });
     push({ key: "diktat", title: "Dictation", why: "Hearing and spelling the same words makes them stick.", href: "/play/diktat", minutes: 4, kind: "play", playSource: myWords ? MY_DECK : undefined });
-  } else if (skill === "review" || skill === "final") {
-    if (myWords) push({ key: "mywords-review", title: "Vocab quiz: your words", why: "Review day in your pathway — the same quiz the B1 Tutor runs, checked automatically.", href: `/words/learn?deck=${MY_DECK}`, minutes: 8, kind: "words" });
-    push({ key: "check", title: "Daily check", why: "15 questions on your weakest words and grammar.", href: "/check", minutes: 6, kind: "check" });
+  } else if (skill === "sprechen") {
+    const lv = levelOf(status!.focus!.theme);
+    push({ key: "sprechen", title: `Sprechen practice (${lv})`, why: `Today: ${status!.focus!.theme}. Speak the exam parts out loud with the timer, then compare with the model answer.`, href: `/tests/goethe-${lv.toLowerCase()}-1/sprechen`, minutes: 15, kind: "write" });
+    if (myWords) push({ key: "mywords-review", title: "Vocab quiz: your words", why: "Your Sprechen day ends with the vocab quiz in the B1 Tutor — warm up with the same words here.", href: `/words/learn?deck=${MY_DECK}`, minutes: 8, kind: "words" });
+  } else if (skill === "mock" || skill === "exam") {
+    push({ key: "check", title: "Daily check", why: skill === "exam" ? "Exam day: a calm 6-minute warm-up on your weakest words and grammar, nothing new." : "Mock exam day: a short warm-up, then the full test in the B1 Tutor.", href: "/check", minutes: 6, kind: "check" });
+    if (schreibenTopics[0]) push(topicRec(schreibenTopics[0], `Last look before you write: ${schreibenTopics[0].reasons[0] ?? ""}`.trim()));
+  } else if (skill === "review" || skill === "final" || skill === "rest") {
+    if (myWords) push({ key: "mywords-review", title: "Vocab quiz: your words", why: skill === "rest" ? "A light day — a few of your own words keeps them fresh." : "Review day in your pathway — the same quiz the B1 Tutor runs, checked automatically.", href: `/words/learn?deck=${MY_DECK}`, minutes: 8, kind: "words" });
+    if (skill !== "rest") push({ key: "check", title: "Daily check", why: "15 questions on your weakest words and grammar.", href: "/check", minutes: 6, kind: "check" });
   }
 
   // 2 · The biggest exam gap always gets a slot (Schreiben until it reaches 60).
@@ -422,14 +507,68 @@ export function preferredKinds(state: State): string[] {
 
 const CACHE = "gf2:coach";
 
-type Snapshot = { doc: CoachDoc | null; status: "none" | "loading" | "ready" | "error"; version: number };
-let snap: Snapshot = { doc: null, status: "none", version: 0 };
+/** What the website knows about the Mac side of the sync. */
+export type Live = { agentSeen: string | null; pending: number; checkedAt: number };
+
+/** "just now", "4 min ago", "3 h ago", "2 days ago". */
+export function timeAgo(then: number, now: number): string {
+  const s = Math.max(0, Math.round((now - then) / 1000));
+  if (s < 45) return "just now";
+  const m = Math.max(1, Math.round(s / 60));
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 36) return `${h} h ago`;
+  return `${Math.round(h / 24)} days ago`;
+}
+
+/** The Mac's job runs at least every 30 min (Low Power Mode); longer means asleep or offline. */
+export const MAC_ASLEEP_AFTER = 35 * 60_000;
+
+export type SyncInfo = { mac: string | null; asleep: boolean; files: string | null; waiting: string | null };
+
+/** The words of the sync line on /plan. */
+export function syncInfo(doc: CoachDoc, live: Live | null, now: number): SyncInfo {
+  const seen = live?.agentSeen ? Date.parse(live.agentSeen) : NaN;
+  const pushed = doc.pushedAt ? Date.parse(doc.pushedAt) : NaN;
+  const asleep = Number.isFinite(seen) && now - seen > MAC_ASLEEP_AFTER;
+  const n = live?.pending ?? 0;
+  return {
+    mac: !Number.isFinite(seen) ? null : asleep ? `Mac last checked in ${timeAgo(seen, now)} — asleep or offline` : `Mac checked in ${timeAgo(seen, now)}`,
+    asleep,
+    files: Number.isFinite(pushed) ? `tutor files sent ${timeAgo(pushed, now)}` : null,
+    waiting: n
+      ? `${n} tick${n === 1 ? "" : "s"} waiting for the Mac` + (asleep ? " (it picks them up when it wakes)" : " (it picks them up within 2 min on the charger, 10 on battery)")
+      : null,
+  };
+}
+
+type Snapshot = {
+  doc: CoachDoc | null;
+  status: "none" | "loading" | "ready" | "error";
+  version: number;
+  live: Live | null;
+  /** Task ids whose tick is being saved. */
+  saving: string[];
+  tickError: string | null;
+  /** The task the error belongs to, so only the list showing it says so. */
+  tickErrorFor: string | null;
+};
+let snap: Snapshot = { doc: null, status: "none", version: 0, live: null, saving: [], tickError: null, tickErrorFor: null };
 const listeners = new Set<() => void>();
-const SERVER: Snapshot = { doc: null, status: "none", version: 0 };
+const SERVER: Snapshot = { doc: null, status: "none", version: 0, live: null, saving: [], tickError: null, tickErrorFor: null };
 
 function set(next: Partial<Snapshot>) {
   snap = { ...snap, ...next, version: snap.version + 1 };
   for (const l of listeners) l();
+}
+
+function cache(doc: CoachDoc | null) {
+  try {
+    if (doc) localStorage.setItem(CACHE, JSON.stringify(doc));
+    else localStorage.removeItem(CACHE);
+  } catch {
+    /* storage full */
+  }
 }
 
 /** Show the last copy straight away (works offline), then refresh from the account. */
@@ -451,29 +590,117 @@ export async function loadCoach(): Promise<void> {
     const { supabase } = await import("./supabase");
     const { data, error } = await supabase().from("gf_coach").select("data, updated_at").maybeSingle();
     if (error) throw error;
-    const doc = data ? normalizeCoach({ ...(data.data as object), pushed_at: data.updated_at }) : null;
+    const doc = data ? normalizeCoach({ ...(data.data as object), updated_at: data.updated_at }) : null;
     registerPersonalDeck(doc);
-    try {
-      if (doc) localStorage.setItem(CACHE, JSON.stringify({ ...doc, pushed_at: doc.pushedAt }));
-      else localStorage.removeItem(CACHE);
-    } catch {
-      /* storage full */
-    }
+    cache(doc);
     set({ doc, status: doc ? "ready" : "none" });
   } catch {
     set({ status: snap.doc ? "ready" : "error" });
   }
 }
 
+let checking = false;
+
+/**
+ * A few bytes from the server (gf_coach_status): when the Mac last checked in, ticks it has not
+ * picked up yet, and whether the document changed. The whole document is fetched only then.
+ */
+export async function checkCoach(): Promise<void> {
+  if (typeof window === "undefined" || !snap.doc || checking) return;
+  checking = true;
+  try {
+    const { supabase } = await import("./supabase");
+    const { data, error } = await supabase().rpc("gf_coach_status");
+    if (error) throw error;
+    const st = (data ?? {}) as { updated_at?: string; agent_seen?: string | null; pending?: number };
+    set({ live: { agentSeen: st.agent_seen ?? null, pending: Number(st.pending) || 0, checkedAt: Date.now() } });
+    if (st.updated_at && snap.doc && Date.parse(st.updated_at) !== Date.parse(snap.doc.updatedAt)) await loadCoach();
+  } catch {
+    /* offline or signed out: the next check tries again */
+  } finally {
+    checking = false;
+  }
+}
+
+export const LIVE_EVERY = 60_000;
+let liveOn = false;
+
+/**
+ * Keep the plan in step with the Mac while the page is visible: a tiny status call every minute
+ * and when the tab comes back. Nothing runs while the tab is hidden (no battery, no server load).
+ */
+export function startCoachLive() {
+  if (liveOn || typeof window === "undefined") return;
+  liveOn = true;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const stop = () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+  };
+  const schedule = () => {
+    stop();
+    if (document.visibilityState === "visible") timer = setTimeout(tick, LIVE_EVERY);
+  };
+  const tick = async () => {
+    await checkCoach();
+    schedule();
+  };
+  const wake = () => {
+    if (document.visibilityState !== "visible") return stop();
+    if (Date.now() - (snap.live?.checkedAt ?? 0) > 15_000) void tick();
+    else if (!timer) schedule();
+  };
+  document.addEventListener("visibilitychange", wake);
+  window.addEventListener("focus", wake);
+  window.addEventListener("online", wake);
+  void tick();
+}
+
+/** Tick (or untick) a pathway task here; the Mac writes it into state.json for the widget. */
+export async function tickTask(id: string, done: boolean): Promise<boolean> {
+  const doc = snap.doc;
+  if (!doc || snap.saving.includes(id)) return false;
+  const before = doc.state.done;
+  const optimistic = { ...before };
+  if (done) optimistic[id] = Date.now() / 1000;
+  else delete optimistic[id];
+  set({ doc: { ...doc, state: { ...doc.state, done: optimistic } }, saving: [...snap.saving, id], tickError: null, tickErrorFor: null });
+  try {
+    const { supabase } = await import("./supabase");
+    const { data, error } = await supabase().rpc("gf_coach_tick", { p_task: id, p_done: done });
+    if (error) throw error;
+    const res = (data ?? {}) as { done?: Record<string, unknown>; updated_at?: string; already?: boolean };
+    const cur = snap.doc;
+    if (cur) {
+      const fresh = normalizeCoach({ ...cur, state: { ...cur.state, done: res.done ?? cur.state.done }, updated_at: res.updated_at ?? cur.updatedAt });
+      if (fresh) {
+        cache(fresh);
+        set({ doc: fresh, live: snap.live && !res.already ? { ...snap.live, pending: snap.live.pending + 1 } : snap.live });
+      }
+    }
+    return true;
+  } catch (e) {
+    const cur = snap.doc;
+    const back = cur ? { ...cur.state.done } : {};
+    if (id in before) back[id] = before[id];
+    else delete back[id];
+    const msg = e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e);
+    set({
+      doc: cur ? { ...cur, state: { ...cur.state, done: back } } : cur,
+      tickError: /fetch|network|offline/i.test(msg) ? "You seem to be offline — the tick was not saved." : "Could not save the tick. Try again in a moment.",
+      tickErrorFor: id,
+    });
+    return false;
+  } finally {
+    set({ saving: snap.saving.filter((x) => x !== id) });
+  }
+}
+
 /** Forget the coach data on this device (signing out). */
 export function clearCoach() {
-  try {
-    localStorage.removeItem(CACHE);
-  } catch {
-    /* ignore */
-  }
+  cache(null);
   registerPersonalDeck(null);
-  set({ doc: null, status: "none" });
+  set({ doc: null, status: "none", live: null, saving: [], tickError: null, tickErrorFor: null });
 }
 
 // Development only: show a cached pack without signing in (used to test the plan pages).

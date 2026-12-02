@@ -354,7 +354,11 @@ async function boot(): Promise<SyncEngine> {
       // The owner's personal plan (B1 Tutor data) follows the account.
       if (u && (u.id !== coachFor || event === "MFA_CHALLENGE_VERIFIED")) {
         coachFor = u.id;
-        void import("./coach").then((m) => m.loadCoach());
+        void import("./coach").then((m) => {
+          void m.loadCoach();
+          // Follow ticks from the Mac while the tab is visible (a few bytes a minute).
+          m.startCoachLive();
+        });
       } else if (!u && coachFor) {
         coachFor = null;
         void import("./coach").then((m) => m.clearCoach());

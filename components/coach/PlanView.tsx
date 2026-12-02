@@ -1,17 +1,60 @@
 "use client";
-// /plan — everything the personal coach knows: pathway, exam gaps, error profile,
-// your words from vocab.md, and what the website noticed (which the B1 Tutor reads too).
+// /plan — everything the personal coach knows: the pathway (live, both ways with the Mac),
+// the sessions with the B1 Tutor, exam gaps, error profile, your words from vocab.md, and what
+// the website noticed (which the B1 Tutor reads too).
 import Link from "next/link";
-import { useEffect } from "react";
-import { BookOpenText, Eye, Layers, LogIn, PenLine, Route } from "lucide-react";
+import { useEffect, useState } from "react";
+import { BookOpenText, CalendarDays, Eye, Layers, LogIn, MessagesSquare, PenLine, Route } from "lucide-react";
 import { cn, today } from "@/lib/core";
-import { focusTopics, loadCoach, MY_DECK, recommendations, useCoach, weakKinds, topicForLog } from "@/lib/coach";
+import { focusTopics, loadCoach, MY_DECK, recommendations, useCoach, weakKinds, topicForLog, type CoachDoc } from "@/lib/coach";
 import { TOPIC_BY_ID } from "@/lib/data/grammar";
 import { DECK_BY_ID, WORD_BY_ID } from "@/lib/data/words";
 import { useHydrated, useStore } from "@/lib/store";
 import { startSync, useAuth } from "@/lib/sync";
 import { Bar, ButtonLink, Card, PageHead, Pill } from "@/components/ui";
 import { ExamGapLine, PathLine, RecList } from "./CoachCard";
+import { PathMap } from "./PathMap";
+import { SyncLine } from "./SyncLine";
+
+const SESSIONS_SHOWN = 5;
+
+/** The session log from progress.md, newest first, with the tutor's note on the next one. */
+function Sessions({ doc }: { doc: CoachDoc }) {
+  const [all, setAll] = useState(false);
+  const rows = [...doc.progress].reverse();
+  const shown = all ? rows : rows.slice(0, SESSIONS_SHOWN);
+  return (
+    <Card className="p-4 text-sm">
+      {doc.next && (
+        <div className="mb-3 rounded-lg bg-accent-soft p-3 text-accent-ink">
+          <div className="text-xs font-medium uppercase tracking-wider">Next session</div>
+          <div className="mt-0.5 leading-snug">{doc.next}</div>
+        </div>
+      )}
+      {rows.length ? (
+        <ul className="divide-y divide-line">
+          {shown.map((r, i) => (
+            <li key={`${r.date}-${i}`} className="py-2.5 first:pt-0 last:pb-0">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                <span className="font-medium">{r.task}</span>
+                <span className="tabular text-xs text-muted">{r.date}</span>
+              </div>
+              {r.result && r.result !== "—" && <div className="text-ink-2">{r.result}</div>}
+              {r.note && <div className="mt-0.5 text-xs leading-relaxed text-muted">{r.note}</div>}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-muted">No sessions logged yet.</p>
+      )}
+      {rows.length > SESSIONS_SHOWN && (
+        <button type="button" onClick={() => setAll(!all)} className="mt-3 text-sm text-ink-2 underline underline-offset-2 hover:text-ink">
+          {all ? "Show the latest only" : `Show all ${rows.length} sessions`}
+        </button>
+      )}
+    </Card>
+  );
+}
 
 function H({ icon: Icon, children }: { icon: React.ElementType; children: React.ReactNode }) {
   return (
@@ -56,7 +99,7 @@ export function PlanView() {
         </Card>
       ) : !doc && coach.status !== "loading" ? (
         <Card className="mb-6 p-4 text-sm text-ink-2">
-          No B1 Tutor data yet. In the B1 Tutor (Claude Code), ask: <span className="font-medium text-ink">“đồng bộ lên web”</span> — it runs <code className="rounded bg-surface-2 px-1">tools/web_sync.py</code> and sends your pathway, error log and words here.
+          No B1 Tutor data yet. Your Mac sends it on its own a few minutes after a tutor file changes, while it is awake and online. If nothing arrives, ask the B1 Tutor to check <code className="rounded bg-surface-2 px-1">tools/web_agent.py --status</code>.
           <button className="ml-2 underline" onClick={() => void loadCoach()}>
             Check again
           </button>
@@ -67,7 +110,7 @@ export function PlanView() {
         <>
           <Card className="p-4 sm:p-5">
             <PathLine doc={doc} />
-            <p className="mt-3 text-xs text-muted">Synced from the B1 Tutor {doc.pushedAt ? new Date(doc.pushedAt).toLocaleString() : ""}. Tick tasks in the B1 Pathway widget or tell the tutor; the website follows.</p>
+            <SyncLine doc={doc} />
           </Card>
           {doc.exam && (
             <>
@@ -81,6 +124,22 @@ export function PlanView() {
 
       <H icon={PenLine}>Do now</H>
       <RecList recs={recs} />
+
+      {doc && doc.plan.days.length > 0 && (
+        <>
+          <H icon={CalendarDays}>Your pathway · B1 → B2 → C1</H>
+          <Card className="p-4 sm:p-5">
+            <PathMap doc={doc} />
+          </Card>
+        </>
+      )}
+
+      {doc && (doc.progress.length > 0 || doc.next) && (
+        <>
+          <H icon={MessagesSquare}>Sessions with the B1 Tutor</H>
+          <Sessions doc={doc} />
+        </>
+      )}
 
       <H icon={BookOpenText}>Your error groups</H>
       <div className="grid gap-2 sm:grid-cols-2">
