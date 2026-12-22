@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowRight, Blocks, CalendarCheck, Copy, Flame, Headphones, Link2, Palette, PenLine, Puzzle, TextCursorInput, Zap } from "lucide-react";
 import { cn, today } from "@/lib/core";
 import { DECKS } from "@/lib/data/words";
+import "@/lib/personal";
 import { GAMES, defaultSource, poolFor, type GameId } from "@/lib/games";
 import { getState, streak, updateSettings, useHydrated, useStore, xpToday } from "@/lib/store";
 import { Bar, Card, PageHead, Pill, Segmented } from "@/components/ui";

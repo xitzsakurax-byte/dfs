@@ -1,7 +1,9 @@
 // Every word in every deck must be well-formed and usable by every exercise type.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DECKS, WORDS, LEVEL_COUNTS, acceptedAnswers, checkTyped, wordsForLevel, wordsOfLevel } from "@/lib/data/words";
+import { WORD_COUNT } from "@/lib/data/word-count";
+import { MY_DECK } from "@/lib/coach";
+import { DECKS, PERSONAL_DECK, WORDS, LEVEL_COUNTS, acceptedAnswers, checkTyped, wordsForLevel, wordsOfLevel } from "@/lib/data/words";
 import { check, exerciseFor, make, solution, type ExKind } from "@/lib/exercises";
 import { gapOf, nounInfo, pluralDistractors, tilesOf } from "@/lib/wordtools";
 import { GAMES, poolFor } from "@/lib/games";
@@ -106,4 +108,9 @@ test("every game has enough words from every source", () => {
       assert.ok(pool.every(g.eligible));
     }
   }
+});
+
+test("the constants pages use instead of loading the dictionary are right", () => {
+  assert.equal(WORD_COUNT, WORDS.length);
+  assert.equal(MY_DECK, PERSONAL_DECK);
 });

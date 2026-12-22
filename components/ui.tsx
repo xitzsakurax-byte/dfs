@@ -75,6 +75,45 @@ export function Bar({ value, className, tone = "ink" }: { value: number; classNa
   );
 }
 
+/** Progress ring with any content in the middle. */
+export function Ring({ value, size = 92, stroke = 8, tone = "accent", label, children }: { value: number; size?: number; stroke?: number; tone?: "accent" | "good"; label: string; children?: React.ReactNode }) {
+  const v = Math.max(0, Math.min(100, value));
+  const r = (size - stroke) / 2;
+  const len = 2 * Math.PI * r;
+  return (
+    <div className="relative grid shrink-0 place-items-center" style={{ width: size, height: size }} role="img" aria-label={label}>
+      <svg width={size} height={size} className="absolute inset-0 -rotate-90" aria-hidden>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} className="stroke-surface-2" />
+        {v > 0 && (
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            fill="none"
+            strokeWidth={stroke}
+            strokeLinecap="round"
+            strokeDasharray={len}
+            strokeDashoffset={len * (1 - v / 100)}
+            className={cn("transition-[stroke-dashoffset] duration-700", tone === "good" ? "stroke-good" : "stroke-accent")}
+          />
+        )}
+      </svg>
+      <div className="relative text-center">{children}</div>
+    </div>
+  );
+}
+
+/** Placeholder with the page's shape while saved progress is read, so nothing jumps. */
+export function PageSkeleton() {
+  return (
+    <div aria-hidden className="space-y-4">
+      <div className="h-44 rounded-2xl bg-surface-2/60" />
+      <div className="h-64 rounded-2xl bg-surface-2/60" />
+      <div className="h-24 rounded-2xl bg-surface-2/60" />
+    </div>
+  );
+}
+
 export function Pill({ children, tone = "plain", className }: { children: React.ReactNode; tone?: "plain" | "accent" | "good" | "bad"; className?: string }) {
   const t = {
     plain: "border-line bg-surface-2 text-ink-2",

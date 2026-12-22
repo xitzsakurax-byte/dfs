@@ -13,10 +13,16 @@ function fakeServer() {
   let uid = "";
   let offline = false;
   let saves = 0;
+  let pulls = 0;
   const api: SyncApi = {
     async pull() {
       if (offline) throw new TypeError("Failed to fetch");
+      pulls += 1;
       return rows.get(uid) ?? null;
+    },
+    async head() {
+      if (offline) throw new TypeError("Failed to fetch");
+      return rows.get(uid)?.version ?? null;
     },
     async save(doc, base) {
       if (offline) throw new TypeError("Failed to fetch");
@@ -42,6 +48,9 @@ function fakeServer() {
     },
     get saves() {
       return saves;
+    },
+    get pulls() {
+      return pulls;
     },
   };
 }
@@ -179,9 +188,11 @@ test("nothing is uploaded when nothing changed", async () => {
   e.setUser({ id: "u1", email: null });
   await e.run();
   const before = server.saves;
+  const pulls = server.pulls;
   await e.run();
   await e.run();
   assert.equal(server.saves, before);
+  assert.equal(server.pulls, pulls, "an unchanged account is not downloaded again");
   e.stop();
 });
 
@@ -198,6 +209,40 @@ test("local changes are saved in the background after a short pause", async () =
   await e.run();
   assert.deepEqual(Object.keys(normalize(server.rows.get("u1")!.data).cards).sort(), ["x", "y"]);
   assert.equal(dev.sync.dirty, false);
+  e.stop();
+});
+
+test("new answers are sent without downloading the account first", async () => {
+  const server = fakeServer();
+  server.as("u1");
+  const dev = fakeDevice({ ...DEFAULT_STATE, cards: { a: card("2026-11-30") } });
+  const e = createSyncEngine(server.api, dev.store, dev.meta, { device: "t", debounceMs: 60_000 });
+  e.setUser({ id: "u1", email: null });
+  await e.run();
+  const pulls = server.pulls;
+  dev.learn("b");
+  await e.run();
+  assert.equal(server.pulls, pulls);
+  assert.deepEqual(Object.keys(normalize(server.rows.get("u1")!.data).cards).sort(), ["a", "b"]);
+  assert.equal(dev.sync.dirty, false);
+  assert.equal(e.status().state, "synced");
+  e.stop();
+});
+
+test("steady answering is still saved within the maximum wait", async () => {
+  const server = fakeServer();
+  server.as("u1");
+  const dev = fakeDevice();
+  const e = createSyncEngine(server.api, dev.store, dev.meta, { device: "t", debounceMs: 80, maxWaitMs: 160 });
+  e.setUser({ id: "u1", email: null });
+  await e.run();
+  const before = server.saves;
+  for (let i = 0; i < 12; i++) {
+    dev.learn(`w${i}`);
+    await new Promise((r) => setTimeout(r, 30)); // never a pause as long as debounceMs
+  }
+  assert.ok(server.saves > before, "saved while still answering");
+  assert.ok(server.saves - before <= 4, "but not after every answer");
   e.stop();
 });
 

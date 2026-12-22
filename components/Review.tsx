@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check } from "lucide-react";
 import { cn, seededShuffle, today } from "@/lib/core";
 import { DECK_BY_ID, WORD_BY_ID, WORDS, checkTyped, headword, wordsForLevel, type TypedResult, type Word } from "@/lib/data/words";
+import "@/lib/personal";
 import type { Grade } from "@/lib/srs";
 import { previewLabel } from "@/lib/srs";
 import { getState, gradeCard, learnedToday, useHydrated, useStore } from "@/lib/store";

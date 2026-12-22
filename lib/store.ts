@@ -233,7 +233,17 @@ function load() {
   }
 }
 
+let saving = false;
+
+/** One answer changes the document several times (card, XP, statistics): write it once. */
 function persist() {
+  if (saving) return;
+  saving = true;
+  queueMicrotask(write);
+}
+
+function write() {
+  saving = false;
   try {
     localStorage.setItem(KEY, JSON.stringify(state));
   } catch {

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, Clock, Flame, RotateCcw, Trophy, X, Zap } from "lucide-react";
 import { cn, hash } from "@/lib/core";
 import { headword, type Word } from "@/lib/data/words";
+import "@/lib/personal";
 import { answerInfo, check, make, shuffle, type Ex } from "@/lib/exercises";
 import { GAME_BY_ID, defaultSource, poolFor, sourceLabel, type GameDef, type GameId } from "@/lib/games";
 import { sfx } from "@/lib/sfx";

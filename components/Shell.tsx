@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BookOpenText, ClipboardCheck, Gamepad2, House, Layers, UserRound } from "lucide-react";
 import { cn } from "@/lib/core";
+import { Offline } from "@/components/Offline";
 import { SyncBadge } from "@/components/SyncBadge";
 
 const NAV = [
@@ -30,7 +31,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="sticky top-0 z-40 border-b border-line bg-bg/85 backdrop-blur-md">
+      <Offline />
+      <header className="sticky top-0 z-40 border-b border-line bg-bg">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:px-6">
           <Link href="/" className="flex items-center gap-2.5" aria-label="GermanForge home">
             <span className="grid h-7 w-7 place-items-center rounded-md bg-btn text-[13px] font-bold text-btn-ink">
@@ -93,7 +95,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       {!focus && (
         <nav
           aria-label="Main"
-          className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg pb-[env(safe-area-inset-bottom)] md:hidden"
         >
           <div className="mx-auto grid max-w-md grid-cols-6">
             {NAV.map((n) => {
@@ -103,9 +105,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 <Link
                   key={n.href}
                   href={n.href}
-                  className={cn("flex flex-col items-center gap-1 py-2.5 text-[11px]", on ? "text-ink" : "text-muted")}
+                  className={cn("flex flex-col items-center gap-0.5 pb-2 pt-1.5 text-[11px]", on ? "text-ink" : "text-muted")}
                 >
-                  <Icon size={20} strokeWidth={on ? 2.2 : 1.7} />
+                  <span className={cn("grid h-7 w-12 place-items-center rounded-full transition-colors", on && "bg-accent-soft text-accent-ink")}>
+                    <Icon size={20} strokeWidth={on ? 2.2 : 1.7} />
+                  </span>
                   <span className={on ? "font-medium" : ""}>{n.label}</span>
                 </Link>
               );

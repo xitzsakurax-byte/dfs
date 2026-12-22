@@ -202,24 +202,24 @@ export function ExamGapLine({ doc }: { doc: CoachDoc }) {
   );
 }
 
-/** The card on Today. Without B1 Tutor data it still personalises from this website's mistakes. */
-export function CoachCard({ doc, state }: { doc: CoachDoc | null; state: State }) {
-  const recs = recommendations(doc, state, today());
+/** The pathway on Today. `skip` holds the pages the daily steps already link to. */
+export function CoachCard({ doc, state, skip }: { doc: CoachDoc | null; state: State; skip: string[] }) {
+  const recs = recommendations(doc, state, today()).filter((r) => !skip.includes(r.href));
   if (!doc && !recs.length) return null;
   return (
-    <section className="mb-6 rounded-2xl border border-accent/30 bg-surface p-4 shadow-card sm:p-5">
+    <section className="mt-4 rounded-2xl border border-line bg-surface p-4 shadow-card sm:p-5">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="text-base font-semibold">Your plan for today</h2>
+        <h2 className="text-base font-semibold">{doc ? "B1 Tutor pathway" : "Picked from your mistakes"}</h2>
         <Link href="/plan" className="inline-flex items-center gap-1 text-sm text-ink-2 hover:text-ink">
           Full plan <ArrowRight size={14} />
         </Link>
       </div>
       {doc && (
-        <div className="mb-4 space-y-3">
+        <div className={cn(recs.length > 0 && "mb-4")}>
           <PathLine doc={doc} />
         </div>
       )}
-      <div className="mb-2 text-xs font-medium uppercase tracking-wider text-muted">On the website{doc?.plan.days.length ? ` · supports ${skillLabel(doc)}` : ""}</div>
+      {doc && recs.length > 0 && <div className="mb-2 text-xs font-medium uppercase tracking-wider text-muted">Extra practice{doc.plan.days.length ? ` for ${skillLabel(doc)}` : ""}</div>}
       <RecList recs={recs} />
     </section>
   );

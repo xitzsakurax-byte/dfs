@@ -8,6 +8,7 @@ import { Flame, Gamepad2, Sparkles, Trophy, X } from "lucide-react";
 import { cn, pct, seededShuffle, today } from "@/lib/core";
 import type { Level } from "@/lib/core";
 import { DECK_BY_ID, WORD_BY_ID, wordsForLevel, wordsOfLevel, type Word } from "@/lib/data/words";
+import "@/lib/personal";
 import { adaptLevel, answerInfo, check, exerciseFor, make, type Ex } from "@/lib/exercises";
 import { sfx } from "@/lib/sfx";
 import { isLeech, stability, type Card } from "@/lib/srs";
