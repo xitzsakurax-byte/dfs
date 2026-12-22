@@ -7,10 +7,11 @@ import { ArrowLeft, CalendarCheck, Check, RotateCcw, X } from "lucide-react";
 import { addDays, cn, pct, seededShuffle, today, type Level } from "@/lib/core";
 import { TOPICS, itemId } from "@/lib/data/grammar";
 import { WORD_BY_ID, headword, wordsForLevel, type Word } from "@/lib/data/words";
+import "@/lib/personal";
 import { answerInfo, check, exerciseFor, grammarEx, make, solution, type Ex, type ExKind } from "@/lib/exercises";
 import { sfx } from "@/lib/sfx";
 import { addXp, getState, markDue, recordAnswer, recordGrammar, saveCheck, useHydrated, useStore } from "@/lib/store";
-import { Bar, Button, ButtonLink, Card, PageHead } from "@/components/ui";
+import { PageSkeleton, Bar, Button, ButtonLink, Card, PageHead } from "@/components/ui";
 import { ExerciseView, Feedback, type Answered } from "@/components/Exercise";
 
 const RANK: Record<Level, number> = { B1: 1, B2: 2, C1: 3 };
@@ -117,7 +118,7 @@ export default function CheckPage() {
     setPhase("play");
   }
 
-  if (!hydrated) return <div className="py-24" />;
+  if (!hydrated) return <PageSkeleton />;
 
   const day = today();
   const week = Array.from({ length: 7 }, (_, i) => addDays(day, i - 6));

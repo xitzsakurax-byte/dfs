@@ -7,8 +7,7 @@
 // From both it computes today's pathway task, the error groups to drill first, and a short
 // list of things to do now. Everything recomputes after every lesson, game, check or drill.
 import { useSyncExternalStore } from "react";
-import { addDays, norm, slug } from "./core";
-import { DECKS, DECK_BY_ID, PERSONAL_DECK, WORDS, WORD_BY_ID, type Deck, type Word } from "./data/words";
+import { addDays } from "./core";
 import { TOPIC_BY_ID } from "./data/grammar";
 import type { State } from "./store";
 import { DRILL_FOR, type FindingKind } from "./schreibcheck";
@@ -37,7 +36,9 @@ export type CoachDoc = {
   updatedAt: string;
 };
 
-export const MY_DECK = PERSONAL_DECK;
+/** The owner's own deck. The words themselves live in lib/personal.ts, which carries the whole
+ *  dictionary (150 KB) and is therefore loaded after the page is up, not with it. */
+export const MY_DECK = "meine-woerter";
 export const PASS = 60;
 
 // ── Validation ────────────────────────────────────────────────────────
@@ -347,69 +348,6 @@ export function weakKinds(state: State): KindStat[] {
     .sort((a, b) => a.acc - b.acc);
 }
 
-// ── Personal words from vocab.md ──────────────────────────────────────
-
-/** vocab.md writes cases as "(vor + Dat.)"; the games read "(vor + D)". */
-function toDe(de: string): string {
-  return de
-    .replace(/\+\s*Dat\.?/g, "+ D")
-    .replace(/\+\s*Akk\.?/g, "+ A")
-    .replace(/\+\s*Gen\.?/g, "+ G")
-    .trim();
-}
-
-export function personalWords(doc: CoachDoc | null): Word[] {
-  if (!doc) return [];
-  const byKey = new Map<string, Word>();
-  for (const w of WORDS) if (w.deck !== MY_DECK) byKey.set(norm(w.de), w);
-  const out: Word[] = [];
-  const seen = new Set<string>();
-  for (const v of doc.vocab) {
-    const de = toDe(v.de);
-    const key = norm(de);
-    if (!de || seen.has(key)) continue;
-    seen.add(key);
-    // A word the app already has keeps its card, so it is learned only once.
-    const existing = byKey.get(key);
-    if (existing) {
-      out.push(existing);
-      continue;
-    }
-    const ex = /[.!?…]$/.test(v.ex) ? v.ex : v.ex ? v.ex + "." : de + ".";
-    out.push({ id: `${MY_DECK}:${slug(de)}`, deck: MY_DECK, de, en: v.vi, ex, level: "B1" });
-  }
-  return out;
-}
-
-/** Add (or refresh) the "My words" deck in the word registries, first in line for lessons. */
-export function registerPersonalDeck(doc: CoachDoc | null) {
-  const words = personalWords(doc);
-  const i = DECKS.findIndex((d) => d.id === MY_DECK);
-  if (i >= 0) {
-    for (const w of DECKS[i].words) if (w.deck === MY_DECK) delete WORD_BY_ID[w.id];
-    DECKS.splice(i, 1);
-    for (let j = WORDS.length - 1; j >= 0; j--) if (WORDS[j].deck === MY_DECK) WORDS.splice(j, 1);
-    delete DECK_BY_ID[MY_DECK];
-  }
-  if (!words.length) return;
-  const deck: Deck = {
-    id: MY_DECK,
-    title: "My words (B1 Tutor)",
-    de: "Meine Wörter",
-    blurb: "Every word you didn't know in your B1 Tutor sessions (vocab.md), with your own meanings and the sentence it came from.",
-    typing: true,
-    group: "core",
-    words,
-  };
-  DECKS.unshift(deck);
-  DECK_BY_ID[MY_DECK] = deck;
-  for (const w of words) {
-    if (w.deck !== MY_DECK) continue;
-    WORDS.push(w);
-    WORD_BY_ID[w.id] = w;
-  }
-}
-
 // ── What to do now ────────────────────────────────────────────────────
 
 export type Rec = { key: string; title: string; why: string; href: string; minutes: number; kind: "grammar" | "words" | "play" | "write" | "check"; playSource?: string };
@@ -454,8 +392,8 @@ export function recommendations(doc: CoachDoc | null, state: State, day: string)
     minutes: 5,
     kind: "grammar",
   });
-  const myWords = DECK_BY_ID[MY_DECK]?.words.length ?? 0;
-  const myLearned = myWords ? DECK_BY_ID[MY_DECK].words.filter((w) => state.cards[w.id]).length : 0;
+  const myWords = myIds.length;
+  const myLearned = myIds.filter((id) => state.cards[id]).length;
   const status = doc ? pathStatus(doc, day) : null;
   const skill = status?.focus ? skillOf(status.focus.theme) : null;
 
@@ -519,6 +457,56 @@ export function preferredKinds(state: State): string[] {
 // ── Loading (Supabase, cached for offline use) ───────────────────────
 
 const CACHE = "gf2:coach";
+const CACHE_IDS = "gf2:coach-ids";
+
+type Register = (doc: CoachDoc | null) => void;
+let register: Register | null = null;
+/** Card ids of the owner's words, in order. Known before the dictionary is loaded (cached). */
+let myIds: string[] = [];
+
+/** Put the document in place; the personal deck follows as soon as the dictionary is there. */
+function applyDeck(doc: CoachDoc | null) {
+  if (register) {
+    register(doc);
+    return;
+  }
+  if (!doc) return setMyIds([]);
+  if (typeof window === "undefined") return;
+  const load = () =>
+    void import("./personal").catch(() => {
+      /* offline before the first visit to a words page: the next load tries again */
+    });
+  if ("requestIdleCallback" in window) window.requestIdleCallback(load, { timeout: 4000 });
+  else setTimeout(load, 1500);
+}
+
+/** lib/personal.ts reports which cards belong to the deck. */
+export function setMyIds(ids: string[]) {
+  myIds = ids;
+  try {
+    if (ids.length) localStorage.setItem(CACHE_IDS, JSON.stringify(ids));
+    else localStorage.removeItem(CACHE_IDS);
+  } catch {
+    /* storage blocked */
+  }
+}
+
+function readMyIds(): string[] {
+  try {
+    return arr(JSON.parse(localStorage.getItem(CACHE_IDS) ?? "[]")).filter((x): x is string => typeof x === "string");
+  } catch {
+    return [];
+  }
+}
+
+/** Called once by lib/personal.ts when the dictionary is loaded. */
+export function connectDictionary(fn: Register) {
+  register = fn;
+  if (snap.doc) {
+    fn(snap.doc);
+    set({});
+  }
+}
 
 /** What the website knows about the Mac side of the sync. */
 export type Live = { agentSeen: string | null; pending: number; checkedAt: number };
@@ -591,7 +579,8 @@ export async function loadCoach(): Promise<void> {
     try {
       const cached = normalizeCoach(JSON.parse(localStorage.getItem(CACHE) ?? "null"));
       if (cached) {
-        registerPersonalDeck(cached);
+        if (!register) myIds = readMyIds();
+        applyDeck(cached);
         set({ doc: cached, status: "loading" });
       }
     } catch {
@@ -604,7 +593,7 @@ export async function loadCoach(): Promise<void> {
     const { data, error } = await supabase().from("gf_coach").select("data, updated_at").maybeSingle();
     if (error) throw error;
     const doc = data ? normalizeCoach({ ...(data.data as object), updated_at: data.updated_at }) : null;
-    registerPersonalDeck(doc);
+    applyDeck(doc);
     cache(doc);
     set({ doc, status: doc ? "ready" : "none" });
   } catch {
@@ -712,7 +701,7 @@ export async function tickTask(id: string, done: boolean): Promise<boolean> {
 /** Forget the coach data on this device (signing out). */
 export function clearCoach() {
   cache(null);
-  registerPersonalDeck(null);
+  applyDeck(null);
   set({ doc: null, status: "none", live: null, saving: [], tickError: null, tickErrorFor: null });
 }
 
@@ -720,7 +709,7 @@ export function clearCoach() {
 if (typeof window !== "undefined" && process.env.NODE_ENV === "development") {
   (window as unknown as { __gfCoachFromCache?: () => boolean }).__gfCoachFromCache = () => {
     const cached = normalizeCoach(JSON.parse(localStorage.getItem(CACHE) ?? "null"));
-    registerPersonalDeck(cached);
+    applyDeck(cached);
     set({ doc: cached, status: cached ? "ready" : "none" });
     return !!cached;
   };

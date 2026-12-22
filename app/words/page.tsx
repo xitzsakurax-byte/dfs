@@ -1,9 +1,10 @@
 "use client";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { GraduationCap, Keyboard, Layers, Search } from "lucide-react";
 import { cn, LEVELS, today, type Level } from "@/lib/core";
 import { DECKS, LEVEL_COUNTS, WORDS, WORD_BY_ID, headword } from "@/lib/data/words";
+import "@/lib/personal";
 import { learnedToday, useHydrated, useStore } from "@/lib/store";
 import { deckStats } from "@/components/Review";
 import { Bar, ButtonLink, Card, PageHead, Pill, Segmented, SpeakButton } from "@/components/ui";
@@ -13,19 +14,11 @@ export default function WordsPage() {
   const cards = useStore((s) => s.cards);
   const days = useStore((s) => s.days);
   const newPerDay = useStore((s) => s.settings.newPerDay);
-  const [q, setQ] = useState("");
-  const [lv, setLv] = useState<Level | "all">("all");
 
   const day = hydrated ? today() : "";
   const due = hydrated ? Object.values(cards).filter((c) => c.due <= day).length : 0;
   const newLeft = hydrated ? Math.max(0, newPerDay - learnedToday(days, day)) : 0;
   const all = deckStats(null, cards);
-
-  const results = useMemo(() => {
-    const term = q.trim().toLowerCase();
-    if (!term && lv === "all") return [];
-    return WORDS.filter((w) => (lv === "all" || w.level === lv) && (!term || w.de.toLowerCase().includes(term) || w.en.toLowerCase().includes(term))).slice(0, 80);
-  }, [q, lv]);
 
   return (
     <div>
@@ -67,6 +60,8 @@ export default function WordsPage() {
         </p>
       </Card>
 
+      <LookUp />
+
       <section className="mb-10">
         <h2 className="text-lg font-semibold tracking-tight">Learn by level</h2>
         <p className="mb-3 text-sm text-muted">Only the words of one level, all topics mixed. Start with your exam level, or go one below to close gaps.</p>
@@ -96,7 +91,7 @@ export default function WordsPage() {
         { group: "topic", title: "Exam topics", hint: "Themes that come up in every Goethe module." },
         { group: "formal", title: "Formal German", hint: "Amts- und Schriftsprache: forms, letters, contracts, reports and debate — the register of Schreiben and C1 Lesen." },
       ] as const).map((sec) => (
-        <section key={sec.group} className="mb-10">
+        <section key={sec.group} className="lazy-section mb-10">
           <h2 className="text-lg font-semibold tracking-tight">{sec.title}</h2>
           <p className="mb-3 text-sm text-muted">{sec.hint}</p>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -135,6 +130,26 @@ export default function WordsPage() {
         </section>
       ))}
 
+    </div>
+  );
+}
+
+/** Its own component, so typing re-renders the result list only, not every deck on the page. */
+function LookUp() {
+  const hydrated = useHydrated();
+  const cards = useStore((s) => s.cards);
+  const [q, setQ] = useState("");
+  const [lv, setLv] = useState<Level | "all">("all");
+  const dq = useDeferredValue(q);
+
+  const results = useMemo(() => {
+    const term = dq.trim().toLowerCase();
+    if (!term && lv === "all") return [];
+    return WORDS.filter((w) => (lv === "all" || w.level === lv) && (!term || w.de.toLowerCase().includes(term) || w.en.toLowerCase().includes(term))).slice(0, 80);
+  }, [dq, lv]);
+
+  return (
+    <section className="mb-10">
       <h2 className="mb-3 mt-2 text-lg font-semibold tracking-tight">Look up</h2>
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative min-w-0 flex-1">
@@ -181,6 +196,6 @@ export default function WordsPage() {
         </ul>
       )}
       {(q || lv !== "all") && results.length === 0 && <p className="mt-4 text-sm text-muted">No matches.</p>}
-    </div>
+    </section>
   );
 }

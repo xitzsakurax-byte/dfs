@@ -10,15 +10,14 @@ import {
   normalizeCoach,
   pathMap,
   pathStatus,
-  personalWords,
   recommendations,
-  registerPersonalDeck,
   skillOf,
   syncInfo,
   timeAgo,
   topicForLog,
   MY_DECK,
 } from "@/lib/coach";
+import { personalWords, registerPersonalDeck } from "@/lib/personal";
 import { DECK_BY_ID, WORDS, WORD_BY_ID } from "@/lib/data/words";
 import { FEHLER_TOPICS } from "@/lib/data/fehler";
 import { TOPIC_BY_ID, grammarOk } from "@/lib/data/grammar";

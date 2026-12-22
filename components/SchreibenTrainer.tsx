@@ -9,7 +9,7 @@ import { CHECKLIST, FRAMES, type Frame } from "@/lib/data/schreiben";
 import { TOPIC_BY_ID } from "@/lib/data/grammar";
 import { checkText, DRILL_FOR, GROUP_LABEL, wordCount, type Finding } from "@/lib/schreibcheck";
 import { recordAnswer, recordGrammar, saveAttempt, useHydrated, useStore } from "@/lib/store";
-import { Button, Card, PageHead, Pill, Segmented } from "@/components/ui";
+import { PageSkeleton, Button, Card, PageHead, Pill, Segmented } from "@/components/ui";
 
 type Tab = "frame" | "write";
 
@@ -18,7 +18,7 @@ export function SchreibenTrainer() {
   const [teil, setTeil] = useState<"1" | "2" | "3">("1");
   const [tab, setTab] = useState<Tab>("frame");
   const frame = FRAMES[Number(teil) - 1];
-  if (!hydrated) return <div className="py-24" />;
+  if (!hydrated) return <PageSkeleton />;
   return (
     <div className="mx-auto max-w-3xl">
       <PageHead eyebrow="Schreiben" title="Schreiben trainer">

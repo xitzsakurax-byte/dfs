@@ -1,35 +1,62 @@
 "use client";
 import Link from "next/link";
-import { ArrowRight, BookOpenText, CalendarCheck, ClipboardCheck, CloudUpload, Flame, Gamepad2, Layers, Zap } from "lucide-react";
-import { LEVELS, cn, daysBetween, pct, today, type Level } from "@/lib/core";
+import { ArrowRight, BookOpenText, CalendarCheck, Check, ClipboardCheck, CloudUpload, Flame, Gamepad2, Layers } from "lucide-react";
+import { LEVELS, addDays, cn, daysBetween, pct, today, type Level } from "@/lib/core";
 import { TOPICS, TOPIC_BY_ID } from "@/lib/data/grammar";
 import { focusTopics, useCoach } from "@/lib/coach";
 import { CoachCard } from "@/components/coach/CoachCard";
 import { TESTS } from "@/lib/data/tests";
 import { MODULE_LABEL } from "@/lib/data/tests/types";
-import { WORDS } from "@/lib/data/words";
-import { hasProgress, learnedToday, streak, updateSettings, useHydrated, useStore, xpToday } from "@/lib/store";
+import { WORD_COUNT } from "@/lib/data/word-count";
+import { hasProgress, learnedToday, streak, updateSettings, useHydrated, useStore, xpToday, type State } from "@/lib/store";
 import { useAuth } from "@/lib/sync";
-import { Bar, Button, Card, Eyebrow } from "@/components/ui";
+import { Button, ButtonLink, Card, Eyebrow, PageSkeleton, Ring } from "@/components/ui";
 
 const LEVEL_RANK: Record<Level, number> = { B1: 1, B2: 2, C1: 3 };
 
-function Step({ n, icon: Icon, title, detail, href, cta, done }: { n: number; icon: typeof Layers; title: string; detail: string; href: string; cta: string; done?: boolean }) {
+type StepInfo = { key: string; icon: typeof Layers; title: string; detail: string; href: string; cta: string; minutes: number; done: boolean };
+
+function StepRow({ step, next }: { step: StepInfo; next: boolean }) {
+  const Icon = step.icon;
   return (
-    <Link href={href} className="group flex items-center gap-4 rounded-xl border border-line bg-surface p-4 shadow-card transition-colors hover:border-ink/25 sm:p-5">
-      <div className={cn("grid h-10 w-10 shrink-0 place-items-center rounded-full", done ? "bg-good-soft text-good" : "bg-surface-2 text-ink")}>
-        {done ? <span className="text-sm font-semibold">✓</span> : <Icon size={18} />}
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="text-xs text-muted">Step {n}</div>
-        <div className="font-medium">{title}</div>
-        <div className="truncate text-sm text-muted">{detail}</div>
-      </div>
-      <span className="hidden items-center gap-1 text-sm font-medium text-ink-2 group-hover:text-ink sm:inline-flex">
-        {cta} <ArrowRight size={15} />
-      </span>
-      <ArrowRight size={16} className="text-muted sm:hidden" />
-    </Link>
+    <li>
+      <Link href={step.href} className="group flex items-center gap-3.5 px-4 py-3.5 transition-colors hover:bg-surface-2 sm:px-5">
+        <span
+          className={cn(
+            "grid h-9 w-9 shrink-0 place-items-center rounded-full",
+            step.done ? "bg-good-soft text-good" : next ? "bg-accent-soft text-accent-ink" : "bg-surface-2 text-ink-2",
+          )}
+        >
+          {step.done ? <Check size={16} strokeWidth={2.6} aria-label="Done" /> : <Icon size={17} />}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className={cn("block font-medium leading-snug", step.done && "text-muted")}>{step.title}</span>
+          <span className="block truncate text-sm text-muted">{step.detail}</span>
+        </span>
+        <span className="hidden text-sm font-medium text-ink-2 group-hover:text-ink sm:inline">{step.cta}</span>
+        <ArrowRight size={16} className="shrink-0 text-muted transition-transform group-hover:translate-x-0.5" />
+      </Link>
+    </li>
+  );
+}
+
+/** The last seven days as dots: filled when something was learned. */
+function Week({ days, day }: { days: State["days"]; day: string }) {
+  return (
+    <ol className="flex gap-1.5 sm:gap-2" aria-label="Last seven days">
+      {Array.from({ length: 7 }, (_, i) => addDays(day, i - 6)).map((d) => {
+        const on = streak({ [d]: days[d] }, d) > 0;
+        const name = new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" });
+        return (
+          <li key={d} className="flex flex-col items-center gap-1" aria-label={`${name}: ${on ? "practised" : "no practice"}`}>
+            <span className={cn("grid h-6 w-6 place-items-center rounded-full", on ? "bg-accent text-white dark:text-bg" : d === day ? "border-2 border-dashed border-accent/60" : "bg-surface-2")}>
+              {on && <Check size={12} strokeWidth={3} aria-hidden />}
+            </span>
+            <span className={cn("text-[11px]", d === day ? "font-medium text-ink" : "text-muted")}>{name.slice(0, 2)}</span>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -57,7 +84,7 @@ export default function Today() {
   const s = useStore((st) => st);
   const coach = useCoach();
 
-  if (!hydrated) return <div className="py-24" />;
+  if (!hydrated) return <PageSkeleton />;
   if (!s.onboarded) return <Onboarding />;
 
   const day = today();
@@ -101,96 +128,108 @@ export default function Today() {
   const attempts = Object.values(s.attempts).filter((a) => a.max > 0);
   const avg = attempts.length ? Math.round(attempts.reduce((n, a) => n + pct(a.score, a.max), 0) / attempts.length) : null;
 
+  const steps: StepInfo[] = [
+    {
+      key: "words",
+      icon: Layers,
+      title: "Words lesson",
+      detail: due + newLeft > 0 ? `${due} to review · ${newLeft} new${due >= 100 ? " (paused until reviews are down)" : ""}` : "All done for today",
+      href: "/words/learn",
+      cta: due + newLeft > 0 ? "Start" : "Practise",
+      minutes: 6,
+      done: due + newLeft === 0,
+    },
+    {
+      key: "grammar",
+      icon: BookOpenText,
+      title: grammarPick.title,
+      detail: grammarWhy,
+      href: `/grammar/${grammarPick.id}`,
+      cta: "Drill",
+      minutes: 5,
+      done: (todayLog?.grammar ?? 0) >= 10,
+    },
+    {
+      key: "check",
+      icon: CalendarCheck,
+      title: "Daily check",
+      detail: checkToday ? `Today: ${checkToday.best}/${checkToday.max}. Missed words return in your next lesson` : "15 questions on your weakest words and grammar",
+      href: "/check",
+      cta: checkToday ? "Retake" : "Check",
+      minutes: 6,
+      done: !!checkToday,
+    },
+    {
+      key: "exam",
+      icon: ClipboardCheck,
+      title: "Exam practice",
+      detail: examPick ? examPick.label : `All ${level} modules tried. Retake the weakest one`,
+      href: examPick ? examPick.href : "/tests",
+      cta: "Start",
+      minutes: 0,
+      done: (todayLog?.test ?? 0) > 0,
+    },
+  ];
+  const next = steps.find((x) => !x.done);
+  const doneSteps = steps.filter((x) => x.done).length;
+
   return (
     <div className="rise">
-      <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <Eyebrow>
-            {new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date())}
-          </Eyebrow>
-          <h1 className="mt-1 text-[28px] font-semibold tracking-tight sm:text-[34px]">Today&apos;s plan</h1>
-          <p className="mt-1 text-ink-2">
-            Goethe-Zertifikat {level}
-            {countdown !== null && countdown >= 0 && (
-              <>
-                {" · "}
-                <span className="font-medium text-ink">{countdown === 0 ? "exam day!" : `${countdown} days to the exam`}</span>
-              </>
-            )}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-2 rounded-full border border-line bg-surface px-3.5 py-1.5 text-sm">
-            <Flame size={16} className={st > 0 ? "text-accent" : "text-muted"} />
-            <span className="tabular font-medium">{st}</span>
-            <span className="text-muted">day streak</span>
+      <section className="rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-7">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-sm text-muted">
+              {new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date())}
+            </p>
+            <h1 className="mt-1 text-[28px] font-semibold leading-tight tracking-tight sm:text-[36px]">
+              {countdown !== null && countdown > 0 ? `${countdown} ${countdown === 1 ? "day" : "days"} to ${level}` : countdown === 0 ? "Exam day. Viel Erfolg!" : `Goethe ${level}`}
+            </h1>
+            <p className="mt-1.5 flex items-center gap-1.5 text-[15px] text-ink-2">
+              <Flame size={16} className={st > 0 ? "text-accent" : "text-muted"} />
+              {st > 0 ? `${st} day streak` : "Practise today to start a streak"}
+            </p>
           </div>
-          <div className="flex items-center gap-2 whitespace-nowrap rounded-full border border-line bg-surface px-3.5 py-1.5 text-sm" title="Daily XP goal">
-            <Zap size={16} className={xp >= goal ? "text-good" : "text-xp"} />
-            <span className="tabular font-medium">{xp}</span>
-            <span className="text-muted">/ {goal} XP</span>
-            <div className="w-14 shrink-0">
-              <Bar value={(xp / goal) * 100} tone={xp >= goal ? "good" : "accent"} />
-            </div>
-          </div>
+          <Ring value={(xp / goal) * 100} tone={xp >= goal ? "good" : "accent"} label={`${xp} of ${goal} XP today`}>
+            <div className="tabular text-xl font-semibold leading-none">{xp}</div>
+            <div className="mt-1 text-[11px] text-muted">of {goal} XP</div>
+          </Ring>
         </div>
-      </div>
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-5">
+          <Week days={s.days} day={day} />
+          <ButtonLink href={next ? next.href : "/play"} size="lg" className="w-full sm:w-auto">
+            <span className="truncate">{next ? `Start: ${next.title}` : "All done. Play a round"}</span>
+            {next && next.minutes > 0 && <span className="shrink-0 font-normal opacity-70">{next.minutes} min</span>}
+            <ArrowRight size={17} className="shrink-0" />
+          </ButtonLink>
+        </div>
+      </section>
 
-      <CoachCard doc={coach.doc} state={s} />
+      <section className="mt-4 overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
+        <div className="flex items-center justify-between px-4 pb-2 pt-4 sm:px-5">
+          <h2 className="text-base font-semibold">Today</h2>
+          <span className="tabular text-sm text-muted">
+            {doneSteps} of {steps.length} done
+          </span>
+        </div>
+        <ol className="divide-y divide-line">
+          {steps.map((x) => (
+            <StepRow key={x.key} step={x} next={x === next} />
+          ))}
+        </ol>
+      </section>
 
-      <div className="space-y-3">
-        <Step
-          n={1}
-          icon={Layers}
-          title="Words lesson"
-          detail={
-            due + newLeft > 0
-              ? `${due} reviews due · ${newLeft} new words${due >= 100 ? " (paused until reviews are down)" : ""} · checked for you`
-              : "All done for today — practise or play"
-          }
-          href="/words/learn"
-          cta={due + newLeft > 0 ? "Start" : "Practise"}
-          done={due + newLeft === 0}
-        />
-        <Step
-          n={2}
-          icon={BookOpenText}
-          title={`Grammar: ${grammarPick.title}`}
-          detail={grammarWhy}
-          href={`/grammar/${grammarPick.id}`}
-          cta="Drill"
-          done={(todayLog?.grammar ?? 0) >= 10}
-        />
-        <Step
-          n={3}
-          icon={CalendarCheck}
-          title="Daily check"
-          detail={checkToday ? `Today: ${checkToday.best}/${checkToday.max} — missed words return in your next lesson` : "15 questions on your weakest words and grammar"}
-          href="/check"
-          cta={checkToday ? "Retake" : "Check"}
-          done={!!checkToday}
-        />
-        <Step
-          n={4}
-          icon={ClipboardCheck}
-          title="Exam practice"
-          detail={examPick ? examPick.label : `All ${level} modules attempted — retake the weakest one`}
-          href={examPick ? examPick.href : "/tests"}
-          cta="Start"
-          done={(todayLog?.test ?? 0) > 0}
-        />
-      </div>
+      <CoachCard doc={coach.doc} state={s} skip={steps.map((x) => x.href)} />
 
       <Link
         href="/play"
-        className="group mt-3 flex items-center gap-4 rounded-xl border-2 border-dashed border-line-strong p-4 transition-colors hover:border-accent hover:bg-accent-soft sm:p-5"
+        className="group mt-4 flex items-center gap-4 rounded-2xl bg-accent-soft p-4 sm:p-5"
       >
-        <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-accent-soft text-accent">
+        <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-surface text-accent">
           <Gamepad2 size={18} />
         </div>
         <div className="min-w-0 flex-1">
           <div className="font-medium">Low on focus? Play for two minutes</div>
-          <div className="truncate text-sm text-muted">Match pairs · der/die/das sprint · dictation · sentence builder · 5 more</div>
+          <div className="truncate text-sm text-muted">Match pairs, der/die/das sprint, dictation and 6 more</div>
         </div>
         <ArrowRight size={16} className="text-muted transition-transform group-hover:translate-x-0.5" />
       </Link>
@@ -199,7 +238,7 @@ export default function Today() {
 
       <div className="mt-10 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
-          { label: "Words learned", value: learned, hint: `of ${WORDS.length}` },
+          { label: "Words learned", value: learned, hint: `of ${WORD_COUNT}` },
           { label: "Known for good", value: known, hint: "next review 3+ weeks away" },
           { label: "Grammar answers", value: Object.values(s.grammar).reduce((n, g) => n + g.total, 0), hint: "all time" },
           { label: "Test average", value: avg === null ? "–" : `${avg}`, hint: avg === null ? "no test yet" : "points / 100" },

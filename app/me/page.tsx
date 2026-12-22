@@ -8,7 +8,7 @@ import { MODULE_LABEL, type ModuleId } from "@/lib/data/tests/types";
 import { say, useGermanVoices } from "@/lib/speech";
 import { exportJSON, importJSON, resetAll, streak, updateSettings, useHydrated, useStore } from "@/lib/store";
 import { useAuth } from "@/lib/sync";
-import { Button, Card, PageHead, Segmented } from "@/components/ui";
+import { PageSkeleton, Button, Card, PageHead, Segmented } from "@/components/ui";
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -67,7 +67,7 @@ export default function MePage() {
     setMsg(ok ? "Backup restored." : "That file is not a GermanForge backup.");
   }
 
-  if (!hydrated) return <div className="py-24" />;
+  if (!hydrated) return <PageSkeleton />;
 
   const day = today();
   const attempts = Object.entries(s.attempts).sort((a, b) => b[1].at.localeCompare(a[1].at));

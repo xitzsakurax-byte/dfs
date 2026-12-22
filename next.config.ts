@@ -19,6 +19,7 @@ const csp = [
   "form-action 'self'",
   "frame-ancestors 'none'",
   "worker-src 'self' blob:",
+  "manifest-src 'self'",
   ...(isDev ? [] : ["upgrade-insecure-requests"]),
 ].join("; ");
 
@@ -37,6 +38,8 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/(.*)", headers: securityHeaders },
+      // The service worker must always be checked for a new version.
+      { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache" }] },
       // Auth pages never get cached by shared caches.
       { source: "/(account|auth)/:path*", headers: [{ key: "Cache-Control", value: "no-store" }] },
     ];

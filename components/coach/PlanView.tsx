@@ -9,9 +9,10 @@ import { cn, today } from "@/lib/core";
 import { focusTopics, loadCoach, MY_DECK, recommendations, useCoach, weakKinds, topicForLog, type CoachDoc } from "@/lib/coach";
 import { TOPIC_BY_ID } from "@/lib/data/grammar";
 import { DECK_BY_ID, WORD_BY_ID } from "@/lib/data/words";
+import "@/lib/personal";
 import { useHydrated, useStore } from "@/lib/store";
 import { startSync, useAuth } from "@/lib/sync";
-import { Bar, ButtonLink, Card, PageHead, Pill } from "@/components/ui";
+import { PageSkeleton, Bar, ButtonLink, Card, PageHead, Pill } from "@/components/ui";
 import { ExamGapLine, PathLine, RecList } from "./CoachCard";
 import { PathMap } from "./PathMap";
 import { SyncLine } from "./SyncLine";
@@ -74,7 +75,7 @@ export function PlanView() {
     void startSync().catch(() => {});
   }, []);
 
-  if (!hydrated) return <div className="py-24" />;
+  if (!hydrated) return <PageSkeleton />;
   const doc = coach.doc;
   const day = today();
   const recs = recommendations(doc, s, day);

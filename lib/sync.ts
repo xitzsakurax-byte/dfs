@@ -27,6 +27,8 @@ export type SaveResult = { ok: true; version: number } | { ok: false; version: n
 
 export type SyncApi = {
   pull(): Promise<Remote | null>;
+  /** Only the version number of the server copy (null: no copy yet). A few bytes. */
+  head(): Promise<number | null>;
   save(doc: State, base: number, device: string): Promise<SaveResult>;
   needsMfa(): Promise<boolean>;
 };
@@ -65,8 +67,12 @@ export function isNetworkError(e: unknown): boolean {
 
 // ── Engine ───────────────────────────────────────────────────────────────
 
-export function createSyncEngine(api: SyncApi, store: StoreApi, meta: MetaStorage, opts: { device: string; debounceMs?: number }) {
-  const debounceMs = opts.debounceMs ?? 3000;
+export function createSyncEngine(api: SyncApi, store: StoreApi, meta: MetaStorage, opts: { device: string; debounceMs?: number; maxWaitMs?: number }) {
+  // Each save sends the whole document, so a lesson is saved in a few batches, not per answer.
+  // Leaving or hiding the page saves at once; until then the answers are safe on this device.
+  const debounceMs = opts.debounceMs ?? 12_000;
+  const maxWaitMs = opts.maxWaitMs ?? 60_000;
+  let waitingSince = 0;
   let user: User | null = null;
   let status: SyncStatus = { state: "local", at: meta.read().at };
   const statusListeners = new Set<() => void>();
@@ -103,7 +109,9 @@ export function createSyncEngine(api: SyncApi, store: StoreApi, meta: MetaStorag
     if (applying) return;
     const m = meta.read();
     if (!m.dirty) meta.write({ ...m, dirty: true });
-    if (user) schedule(debounceMs);
+    if (!user) return;
+    waitingSince ||= Date.now();
+    schedule(Math.max(0, Math.min(debounceMs, waitingSince + maxWaitMs - Date.now())));
   });
 
   async function push(doc: State, base: number, uid: string): Promise<void> {
@@ -135,6 +143,22 @@ export function createSyncEngine(api: SyncApi, store: StoreApi, meta: MetaStorag
     }
     setStatus({ state: "syncing", message: undefined });
     let m = meta.read();
+    waitingSince = 0;
+    if (m.uid === u.id && m.version > 0) {
+      // This device already has a synced copy: send what is new (the server answers with its
+      // copy if another device saved in between), or just ask whether anything changed.
+      if (m.dirty) {
+        await push(store.get(), m.version, u.id);
+        if (user?.id === u.id) setStatus({ state: "synced", at: Date.now() });
+        return;
+      }
+      if ((await api.head()) === m.version) {
+        if (user?.id !== u.id) return;
+        meta.write({ ...meta.read(), at: Date.now() });
+        setStatus({ state: "synced", at: Date.now() });
+        return;
+      }
+    }
     const remote = await api.pull();
     if (user?.id !== u.id) return; // signed out or switched account meanwhile
 
@@ -325,6 +349,11 @@ async function boot(): Promise<SyncEngine> {
       const { data, error } = await sb.from("gf_progress").select("data, version").maybeSingle();
       if (error) throw error;
       return data ? { data: data.data as unknown, version: Number(data.version) } : null;
+    },
+    async head() {
+      const { data, error } = await sb.from("gf_progress").select("version").maybeSingle();
+      if (error) throw error;
+      return data ? Number(data.version) : null;
     },
     async save(doc, base, device) {
       const { data, error } = await sb.rpc("gf_save_progress", { p_data: doc, p_base: base, p_device: device });
